@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
+import { RailDivider, clampRail } from './components/RailDivider';
 import { bridgeSession, useBridge } from './bridge/useBridge';
 import { DemoStage, DemoStrips } from './components/DemoStage';
 import { LeftRail } from './components/LeftRail';
@@ -18,11 +19,17 @@ const TOGGLE_KEYS: { key: keyof OverlayToggles; label: string }[] = [
 
 export function App() {
   const snap = useBridge();
+  const [widths, setWidths] = useState(() => {
+    try { const saved = JSON.parse(localStorage.getItem('ceres.desk.widths') ?? '{}'); return { left: clampRail('left', saved.left ?? 256), right: clampRail('right', saved.right ?? 312) }; }
+    catch { return { left: 256, right: 312 }; }
+  });
+  useEffect(() => { try { localStorage.setItem('ceres.desk.widths', JSON.stringify(widths)); } catch { /* Layout remains usable when storage is unavailable. */ } }, [widths]);
   const [forceDemo, setForceDemo] = useState(false);
   const [left, setLeft] = useState(true);
   const [right, setRight] = useState(true);
   const [strips, setStrips] = useState(false);
   const [focus, setFocus] = useState(false);
+  useLayoutEffect(() => { window.dispatchEvent(new Event('ceres:layout-change')); }, [widths, left, right, focus]);
   const [workspace, setWorkspace] = useState<'Desk' | 'Scanner' | 'Research'>('Desk');
   const [overlays, setOverlays] = useState<OverlayToggles>(OVERLAYS_ON);
   const demo = forceDemo || snap.pill === 'Bridge Offline';
@@ -56,11 +63,11 @@ export function App() {
   }, []);
 
   return (
-    <div className={`live-desk ${left && !focus ? '' : 'left-shut'} ${right && !focus ? '' : 'right-shut'} ${strips ? 'show-strips' : ''}`}>
+    <div style={{ '--left-width': `${widths.left}px`, '--right-width': `${widths.right}px` } as CSSProperties} className={`live-desk ${focus ? 'focus-mode' : ''} ${left && !focus ? '' : 'left-shut'} ${right && !focus ? '' : 'right-shut'} ${strips ? 'show-strips' : ''}`}>
       <header className="live-top">
         <div className="brand"><i className="mark" /><strong>CERES</strong><span>× Vela</span></div>
         <nav className="workspace-nav" aria-label="Workspace">{(['Desk', 'Scanner', 'Research'] as const).map(item => <button key={item} type="button" aria-current={workspace === item ? 'page' : undefined} onClick={() => setWorkspace(item)}>{item}</button>)}</nav>
-        <span className={`pill conn ${snap.pill === 'Live Bridge' ? 'on' : ''}`}>{snap.pill}</span>
+        <span className={`pill conn ${snap.pill === 'Live Bridge' ? 'on' : ''}`}>{snap.pill === 'Live Bridge' ? 'Bridge connected' : snap.pill}</span>
         <span className="chip">Sentinel {snap.health?.sentinel ?? '—'}</span>
         {snap.revision != null && <span className="chip num">rev {snap.revision}</span>}
         {snap.marketGeneration != null && <span className="chip num">gen {snap.marketGeneration}</span>}
@@ -68,10 +75,12 @@ export function App() {
           Offline / Demo Preview
         </button>
         <button type="button" className={strips ? 'pill on' : 'pill'} onClick={() => setStrips((value) => !value)}>Strips</button>
+        <button type="button" className="pill" onClick={() => { setWidths({ left: 256, right: 312 }); setLeft(true); setRight(true); setFocus(false); }}>Reset layout</button>
         <a className="vela-link" href="https://github.com/LuxAlgo/Vela" target="_blank" rel="noreferrer">Vela</a>
       </header>
       <LeftRail open={left && !focus} onToggle={() => setLeft((value) => !value)} frame={admitted} drawingsOn={overlays.drawings} />
-      <main className="live-stage">
+      {left && !focus && <RailDivider side="left" value={widths.left} onChange={value => setWidths(v => ({ ...v, left: value }))} />}
+      <main id="desk-chart" className="live-stage">
         {demo && <p className="demo-badge">DEMO DATA — NOT LIVE</p>}
         {!demo && snap.authRequired && (
           <p className="auth-banner" role="alert">
@@ -118,7 +127,9 @@ export function App() {
           </div>
         )}
       </main>
+      {right && !focus && <RailDivider side="right" value={widths.right} onChange={value => setWidths(v => ({ ...v, right: value }))} />}
       <RightRail open={right && !focus} onToggle={() => setRight((value) => !value)} snap={snap} demo={demo} />
+      <footer className="desk-footer"><span>{demo || snap.isSynthetic ? 'Offline synthetic' : admitted ? 'Admitted bridge view' : 'Market data withheld'} · Advisory only · Execution disabled</span><span>Chart timezone: America/New_York · H overlays · Esc exits focus</span></footer>
     </div>
   );
 }

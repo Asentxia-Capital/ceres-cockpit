@@ -619,6 +619,28 @@ function barsFixture(revision = '4', close = '5003.00'): SpxBarsResponseV2 {
   };
 }
 
+describe('verified five-minute bar admission', () => {
+  it('rejects wrong duration, duplicate, unordered, future and out-of-range timestamps', () => {
+    const valid = barsFixture();
+    const bar = valid.bars[0]!;
+    const prior = { ...bar, bar_id: 'bar:prior', start_time_utc: '1797349800000000000', end_time_utc: '1797350100000000000', available_time_utc: '1797350100000000000' };
+    expect(parseSpxBarsResponse({ ...valid, bars: [prior, bar] })).not.toBeNull();
+    expect(parseSpxBarsResponse({ ...valid, bar_duration_ns: '600000000000' })).toBeNull();
+    expect(parseSpxBarsResponse({ ...valid, bars: [bar, bar] })).toBeNull();
+    expect(parseSpxBarsResponse({ ...valid, bars: [bar, prior] })).toBeNull();
+    expect(parseSpxBarsResponse({ ...valid, bars: [{ ...prior, bar_id: bar.bar_id }, bar] })).toBeNull();
+    expect(parseSpxBarsResponse({ ...valid, bars: [{ ...bar, source: 'unlisted-source' }] })).toBeNull();
+    expect(parseSpxBarsResponse({ ...valid, sources: [] })).toBeNull();
+    expect(parseSpxBarsResponse({ ...valid, bars: [{ ...bar, available_time_utc: '1797350500000000000' }] })).toBeNull();
+    expect(parseSpxBarsResponse({ ...valid, bars: [{ ...bar, start_time_utc: '99999999999999999999' }] })).toBeNull();
+    expect(parseSpxBarsResponse({ ...valid, bars: [{ ...bar, start_time_utc: '1797350100' }] })).toBeNull();
+    expect(parseSpxBarsResponse({ ...valid, bars: [{ ...bar, volume: '-1' }] })).toBeNull();
+    expect(parseSpxBarsResponse({ ...valid, bars: [{ ...bar, low: '5001' }] })).toBeNull();
+    expect(parseSpxBarsResponse({ ...valid, bars: [{ ...bar, high: '5000.0000000000000000001', close: '5000.0000000000000000002' }] })).toBeNull();
+    expect(parseSpxBarsResponse({ ...valid, bars: [{ ...bar, open: '9'.repeat(65) }] })).toBeNull();
+  });
+});
+
 describe('bars fetch recovery and revision fencing', () => {
   it('retries a refused fetch for the same generation', async () => {
     const transport = new FakeV2Transport();

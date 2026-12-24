@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { BridgeSnapshot } from '../bridge/useBridge';
+import type { SwingPivot } from '../bridge/types';
+import { nearestLevels, structureLabel } from '../chart/structure';
 import { copyTicket } from '../bridge/ticket';
 
 export interface CopiedTicketRecord {
@@ -59,17 +61,19 @@ export function RightRail({
         {open ? 'Hide rail' : 'Rail'}
       </button>
       <div className="rail-body" hidden={!open}>
-        <div className="tabs" role="tablist">
+        <div className="tabs" role="tablist" aria-label="Desk context">
           {TABS.map((name) => (
-            <button key={name} type="button" role="tab" aria-selected={tab === name} className={tab === name ? 'pill on' : 'pill'} onClick={() => setTab(name)}>
+            <button key={name} type="button" role="tab" id={`context-tab-${TABS.indexOf(name)}`} aria-controls="context-panel" tabIndex={tab === name ? 0 : -1} onKeyDown={event => { const index = TABS.indexOf(name); const next = event.key === 'ArrowRight' ? (index + 1) % TABS.length : event.key === 'ArrowLeft' ? (index + TABS.length - 1) % TABS.length : event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : null; if (next !== null) { event.preventDefault(); setTab(TABS[next]); document.getElementById(`context-tab-${next}`)?.focus(); } }} aria-selected={tab === name} className={tab === name ? 'pill on' : 'pill'} onClick={() => setTab(name)}>
               {name}
             </button>
           ))}
         </div>
         {withheld && <p className="withheld">{demo ? 'Demo preview is on. Bridge ladders and plans stay hidden.' : snap.gate.reasons.join(' · ') || 'Withheld'}</p>}
+        <section role="tabpanel" id="context-panel" aria-labelledby={`context-tab-${TABS.indexOf(tab)}`}>
         {tab === 'Levels' && (
           <div className={withheld ? 'stale' : ''}>
-            <h2>Levels</h2>
+            <h2>Structural levels</h2>
+            <StructureContext frame={withheld ? null : snap.state} />
             <LevelList frame={withheld ? null : snap.state} />
           </div>
         )}
@@ -123,24 +127,61 @@ export function RightRail({
             <Thesis snap={snap} />
           </div>
         )}
+        </section>
       </div>
     </aside>
   );
+}
+
+export function groupConfirmedSwings(swings: readonly SwingPivot[]) {
+  const groups = new Map<string, { side: SwingPivot['side']; value: string; pivots: SwingPivot[] }>();
+  for (const pivot of swings) {
+    const key = JSON.stringify([pivot.side, pivot.value]);
+    const group = groups.get(key);
+    if (group) group.pivots.push(pivot);
+    else groups.set(key, { side: pivot.side, value: pivot.value, pivots: [pivot] });
+  }
+  return [...groups.values()];
+}
+
+function StructureContext({ frame }: { frame: BridgeSnapshot['state'] }) {
+  const levels = nearestLevels(frame);
+  if (!frame) return <p className="hint">Structure withheld until current evidence is admitted.</p>;
+  return <div className="structure-context">
+    <div className="structure-state"><span className="hint">Completed 5m bars</span><strong>{structureLabel(frame.breakout_state)}</strong><span className="hint">Close buffer 0.1 ATR(14) · reclaim window 3 bars</span></div>
+    <p className="hint">Nearest three on each side · ordering is not probability</p>
+    <ol className="structural-levels" aria-label="Nearest confirmed levels">{levels.visible.map(level => <li key={level.distance}>
+      <div><span className="level-side">{level.side}</span><strong className="num">{level.price}</strong><span className="num hint">{level.distance} pt</span></div>
+      <span className="hint">{level.sources.join(' · ')}</span>
+    </li>)}</ol>
+    {levels.visible.length === 0 && <p className="hint">No confirmed levels in this view.</p>}
+    {levels.unavailable > 0 && <p className="hint">{levels.unavailable} references unavailable: price format cannot be displayed safely.</p>}
+    {levels.hidden > 0 && <details><summary>{levels.hidden} more levels</summary><ul>{levels.all.filter(level => !levels.visible.includes(level)).map(level => <li key={level.distance}>{level.price} · {level.distance} pt · {level.sources.join(' · ')}</li>)}</ul></details>}
+    <details><summary>Coverage & limitations</summary><p className="hint">Opening range uses the first three completed bars of the registered RTH session. Cash-index versus options-calendar mapping is not verified for live data. Confirmed pivots use two bars on each side. A reclaimed level is not a verified retest or accepted continuation.</p><p className="hint">Prior OHLC, noise band, session classification and numeric ATR are unavailable unless explicitly supplied by the server. No trend classification is inferred.</p><p className="hint evidence-id">Frame evidence: {frame.frame_id}</p></details>
+  </div>;
 }
 
 function LevelList({ frame }: { frame: BridgeSnapshot['state'] }) {
   if (!frame) return <p className="hint">No admitted SPX levels.</p>;
   const levels = frame.levels;
   return (
-    <dl className="readout">
+    <details className="structure-details"><summary>Session references & pivot evidence</summary><dl className="readout">
       <div><dt>ORB</dt><dd className="num">{levels.orb_low ?? '—'} – {levels.orb_high ?? '—'}</dd></div>
       <div><dt>Width</dt><dd className="num">{levels.orb_width ?? '—'}</dd></div>
       <div><dt>Noise</dt><dd className="num">{levels.noise_lower ?? '—'} – {levels.noise_upper ?? '—'}</dd></div>
       <div><dt>Prior OHLC</dt><dd className="num">{levels.prior_day ? `${levels.prior_day.open} / ${levels.prior_day.high} / ${levels.prior_day.low} / ${levels.prior_day.close}` : '—'}</dd></div>
-      {levels.swings.map((swing) => (
-        <div key={`${swing.side}-${swing.pivot_index}-${swing.confirmed_index}-${swing.available_time_utc}`}><dt>{swing.side}</dt><dd className="num">{swing.value}</dd></div>
+      {groupConfirmedSwings(levels.swings).map((group) => (
+        <div key={JSON.stringify([group.side, group.value])} className="swing-group">
+          <dt>Confirmed {group.side}</dt>
+          <dd className="num">{group.value}<small> · {group.pivots.length} {group.pivots.length === 1 ? 'pivot' : 'pivots'}</small></dd>
+          <details><summary>Pivot evidence</summary><ul>{group.pivots.map((pivot) => (
+            <li key={`${pivot.side}-${pivot.pivot_index}-${pivot.confirmed_index}-${pivot.available_time_utc}`}>
+              Formed at bar {pivot.pivot_index}; confirmed at bar {pivot.confirmed_index}; available UTC ns {String(pivot.available_time_utc)}
+            </li>
+          ))}</ul></details>
+        </div>
       ))}
-    </dl>
+    </dl></details>
   );
 }
 

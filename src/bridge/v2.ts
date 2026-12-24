@@ -192,6 +192,19 @@ function isExactDecimalString(value: unknown): value is string {
   return typeof value === 'string' && /^-?[0-9]+(\.[0-9]+)?$/.test(value);
 }
 
+function compareNonnegativeDecimals(left: string, right: string): number {
+  const [leftWhole = '0', leftFraction = ''] = left.split('.');
+  const [rightWhole = '0', rightFraction = ''] = right.split('.');
+  const a = leftWhole.replace(/^0+/, '') || '0';
+  const b = rightWhole.replace(/^0+/, '') || '0';
+  if (a.length !== b.length) return a.length < b.length ? -1 : 1;
+  if (a !== b) return a < b ? -1 : 1;
+  const width = Math.max(leftFraction.length, rightFraction.length);
+  const af = leftFraction.padEnd(width, '0');
+  const bf = rightFraction.padEnd(width, '0');
+  return af === bf ? 0 : af < bf ? -1 : 1;
+}
+
 function isOhlcvBarV2(value: unknown): value is OhlcvBarV2 {
   const row = asRecord(value);
   if (!row || row.schema_version !== '2.0.0') return false;
@@ -203,13 +216,17 @@ function isOhlcvBarV2(value: unknown): value is OhlcvBarV2 {
   ) {
     return false;
   }
-  return (
-    isExactDecimalString(row.open) &&
-    isExactDecimalString(row.high) &&
-    isExactDecimalString(row.low) &&
-    isExactDecimalString(row.close) &&
-    isExactDecimalString(row.volume)
-  );
+  const values = [row.open, row.high, row.low, row.close, row.volume];
+  if (!values.every(isExactDecimalString)) return false;
+  const [open, high, low, close, volume] = values as string[];
+  if (!open || !high || !low || !close || !volume ||
+      values.some(value => value.length > 64 || value.startsWith('-') || !Number.isFinite(Number(value)))) return false;
+  return compareNonnegativeDecimals(low, open) <= 0 &&
+    compareNonnegativeDecimals(low, close) <= 0 &&
+    compareNonnegativeDecimals(high, open) >= 0 &&
+    compareNonnegativeDecimals(high, close) >= 0 &&
+    compareNonnegativeDecimals(low, high) <= 0;
+
 }
 
 export function parseSpxBarsResponse(body: unknown): SpxBarsResponseV2 | null {
@@ -231,6 +248,28 @@ export function parseSpxBarsResponse(body: unknown): SpxBarsResponseV2 | null {
   if (row.status === 'ok') {
     if (row.reason != null || row.bars.length === 0) return null;
     if (auth.status !== 'authorized' || prov.status !== 'committed-storage') return null;
+    // The current desk supports only completed five-minute bars. Keep exact
+    // nanoseconds for ordering and reject malformed or future evidence.
+    if (row.bar_duration_ns !== '300000000000' || row.as_of_utc.length > 19) return null;
+    const maxNs = 9223372036854775807n;
+    const asOf = BigInt(row.as_of_utc);
+    if (asOf > maxNs) return null;
+    if (row.sources.length === 0 || !row.sources.every(isNonBlankString)) return null;
+    const sources = new Set(row.sources as string[]);
+    if (sources.size !== row.sources.length) return null;
+    const ids = new Set<string>();
+    let previousEnd: bigint | null = null;
+    for (const bar of row.bars as OhlcvBarV2[]) {
+      if (!sources.has(bar.source) || ids.has(bar.bar_id)) return null;
+      ids.add(bar.bar_id);
+      if ([bar.start_time_utc, bar.end_time_utc, bar.available_time_utc].some(value => value.length > 19)) return null;
+      const start = BigInt(bar.start_time_utc);
+      const end = BigInt(bar.end_time_utc);
+      const available = BigInt(bar.available_time_utc);
+      if (start > maxNs || end > maxNs || available > maxNs || end - start !== 300000000000n ||
+          (previousEnd != null && start < previousEnd) || available < end || available > asOf) return null;
+      previousEnd = end;
+    }
   } else {
     if (row.bars.length > 0 || !isNonBlankString(row.reason)) return null;
   }

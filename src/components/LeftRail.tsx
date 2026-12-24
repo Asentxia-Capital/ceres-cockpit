@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { structureLabel } from '../chart/structure';
 import type { SpxStateFrame } from '../bridge/types';
 
 export function answerQuestion(question: string, frame: SpxStateFrame | null): string {
@@ -14,7 +15,7 @@ export function answerQuestion(question: string, frame: SpxStateFrame | null): s
     const items = [...new Set(frame.levels.swings.map(s => `${s.side} ${s.value}`))];
     return items.length ? `Confirmed swings: ${items.join(', ')}.` : 'No confirmed swings are available in this view.';
   }
-  if (/break|structure/.test(q)) return `Breakout state: ${frame.breakout_state == null ? 'unavailable' : String(frame.breakout_state)}.`;
+  if (/break|structure/.test(q)) return `Breakout state: ${structureLabel(frame.breakout_state)}.`;
   if (/session|market/.test(q)) return `Session: ${frame.market_state?.session ?? 'unavailable'}. Tradability: ${frame.market_state?.tradability ?? 'unavailable'}.`;
   return 'I can explain the admitted price, opening range, prior session, confirmed swings, breakout state, or session. Other capabilities are unavailable.';
 }
@@ -30,7 +31,7 @@ export function LeftRail({ open, onToggle, frame }: { open: boolean; onToggle: (
       <div className="assistant-context"><span className="k">SESSION CONTEXT</span><dl className="readout">
         <div><dt>Price</dt><dd className="num">{frame?.spx_price ?? 'Unavailable'}</dd></div>
         <div><dt>Session</dt><dd>{frame?.market_state?.session ?? 'Unavailable'}</dd></div>
-        <div><dt>Structure</dt><dd>{frame?.breakout_state == null ? 'Unavailable' : String(frame.breakout_state)}</dd></div>
+        <div><dt>Structure</dt><dd>{structureLabel(frame?.breakout_state ?? null)}</dd></div>
       </dl></div>
       <div className="assistant-answer" aria-live="polite"><span className="k">OBSERVE</span><p>{question ? answerQuestion(question, frame) : 'Ask about the current price, opening range, session, prior OHLC, or confirmed swings.'}</p><p className="hint">{frame ? `Evidence: ${frame.frame_id}` : 'Market evidence unavailable'}</p></div>
       <form className="assistant-form" onSubmit={submit}><label htmlFor="assistant-question">Ask about the current view</label><textarea id="assistant-question" rows={3} value={draft} onChange={e => setDraft(e.target.value)} placeholder="What are the confirmed levels?" /><button type="submit">Ask</button></form>
