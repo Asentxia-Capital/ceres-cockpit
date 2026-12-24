@@ -1,3 +1,4 @@
+import { pointDistance } from './structure';
 import type { SpxStateFrame } from '../bridge/types';
 
 export interface OverlayToggles {
@@ -53,7 +54,16 @@ export function selectedLevels(frame: SpxStateFrame | null, flags: OverlayToggle
     lines.push({ key: 'prior-low', price: prior.low, label: 'Prior low', color: '#8b97ab' });
     lines.push({ key: 'prior-close', price: prior.close, label: 'Prior close', color: '#d5deea' });
   }
-  return lines;
+  const grouped = new Map<string, LevelLine>();
+  for (const line of lines) {
+    const key = pointDistance(line.price, '0');
+    if (key === null) continue;
+    const existing = grouped.get(key);
+    if (existing) {
+      if (!existing.label.split(' / ').includes(line.label)) existing.label += ` / ${line.label}`;
+    } else grouped.set(key, { ...line });
+  }
+  return [...grouped.values()];
 }
 
 export function displayPrice(value: string | number | null | undefined): number | null {
