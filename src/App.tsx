@@ -1,0 +1,133 @@
+import { useEffect, useState } from 'react';
+import { bridgeSession, useBridge } from './bridge/useBridge';
+import { DemoStage, DemoStrips } from './components/DemoStage';
+import { LeftRail } from './components/LeftRail';
+import { LiveChart } from './components/LiveChart';
+import { RightRail } from './components/RightRail';
+import { ScannerWorkspace } from './components/ScannerWorkspace';
+import { OVERLAYS_ON, type OverlayToggles } from './chart/levels';
+import type { SpxStateFrame } from './bridge/types';
+
+const TOGGLE_KEYS: { key: keyof OverlayToggles; label: string }[] = [
+  { key: 'swings', label: 'S/R & Swings' },
+  { key: 'orb', label: 'ORB' },
+  { key: 'noise', label: 'Noise Band' },
+  { key: 'prior', label: 'Prior Day OHLC' },
+  { key: 'drawings', label: 'AI Drawings' },
+];
+
+export function App() {
+  const snap = useBridge();
+  const [forceDemo, setForceDemo] = useState(false);
+  const [left, setLeft] = useState(true);
+  const [right, setRight] = useState(true);
+  const [strips, setStrips] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const [workspace, setWorkspace] = useState<'Desk' | 'Scanner' | 'Research'>('Desk');
+  const [overlays, setOverlays] = useState<OverlayToggles>(OVERLAYS_ON);
+  const demo = forceDemo || snap.pill === 'Bridge Offline';
+  const admitted = demo ? null : snap.gate.closed ? null : snap.state;
+  const chartInstanceKey = `${snap.chartPurgeSeq}:${snap.epoch ?? 'none'}:${snap.isSynthetic ? 'syn' : 'live'}`;
+
+  useEffect(() => {
+    const session = bridgeSession();
+    session.start();
+    return () => session.stop();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setFocus(false); return; }
+      if (event.key !== 'h' && event.key !== 'H') return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+      }
+      event.preventDefault();
+      setOverlays((current) => {
+        const anyOn = Object.values(current).some(Boolean);
+        const next = anyOn ? { swings: false, orb: false, noise: false, prior: false, drawings: false } : { ...OVERLAYS_ON };
+        return next;
+      });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  return (
+    <div className={`live-desk ${left && !focus ? '' : 'left-shut'} ${right && !focus ? '' : 'right-shut'} ${strips ? 'show-strips' : ''}`}>
+      <header className="live-top">
+        <div className="brand"><i className="mark" /><strong>CERES</strong><span>× Vela</span></div>
+        <nav className="workspace-nav" aria-label="Workspace">{(['Desk', 'Scanner', 'Research'] as const).map(item => <button key={item} type="button" aria-current={workspace === item ? 'page' : undefined} onClick={() => setWorkspace(item)}>{item}</button>)}</nav>
+        <span className={`pill conn ${snap.pill === 'Live Bridge' ? 'on' : ''}`}>{snap.pill}</span>
+        <span className="chip">Sentinel {snap.health?.sentinel ?? '—'}</span>
+        {snap.revision != null && <span className="chip num">rev {snap.revision}</span>}
+        {snap.marketGeneration != null && <span className="chip num">gen {snap.marketGeneration}</span>}
+        <button type="button" className={demo ? 'pill on' : 'pill'} onClick={() => setForceDemo((value) => !value)}>
+          Offline / Demo Preview
+        </button>
+        <button type="button" className={strips ? 'pill on' : 'pill'} onClick={() => setStrips((value) => !value)}>Strips</button>
+        <a className="vela-link" href="https://github.com/LuxAlgo/Vela" target="_blank" rel="noreferrer">Vela</a>
+      </header>
+      <LeftRail open={left && !focus} onToggle={() => setLeft((value) => !value)} frame={admitted} drawingsOn={overlays.drawings} />
+      <main className="live-stage">
+        {demo && <p className="demo-badge">DEMO DATA — NOT LIVE</p>}
+        {!demo && snap.authRequired && (
+          <p className="auth-banner" role="alert">
+            Auth Required — open the one-time /v2/session/launch?code=… URL printed by the backend.
+          </p>
+        )}
+        {!demo && !snap.authRequired && snap.isSynthetic && (
+          <p className="synthetic-badge">SYNTHETIC DATA — OFFLINE / NOT LIVE</p>
+        )}
+        {!demo && !snap.authRequired && snap.gate.closed && (snap.health || snap.gate.reasons.length > 0) && (
+          <p className="fail-banner" role="alert">{snap.gate.reasons.join(' · ')}</p>
+        )}
+        {workspace === 'Desk' ? <><div className="desk-summary"><div><span className="k">SPX · {admitted?.market_state?.session ?? 'Session unavailable'}</span><strong className="desk-price">{admitted?.spx_price ?? '—'}</strong></div><div className="desk-summary-meta"><span>Prior H {admitted?.levels.prior_day?.high ?? '—'} · L {admitted?.levels.prior_day?.low ?? '—'} · C {admitted?.levels.prior_day?.close ?? '—'}</span><span>{snap.asOfUtc ? `As of ${new Date(Number(BigInt(snap.asOfUtc) / 1000000n)).toISOString()}` : 'No admitted timestamp'}</span></div><button type="button" onClick={() => setFocus(v => !v)} aria-pressed={focus}>{focus ? 'Exit focus' : 'Focus chart'}</button></div>
+        <div className="overlay-row">
+          {TOGGLE_KEYS.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className={overlays[item.key] ? 'pill on' : 'pill'}
+              aria-pressed={overlays[item.key]}
+              onClick={() => setOverlays((current) => ({ ...current, [item.key]: !current[item.key] }))}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div className="chart-frame">
+          {demo ? (
+            <DemoStage />
+          ) : (
+            <LiveChart
+              key={chartInstanceKey}
+              frame={admitted}
+              overlays={overlays}
+              epoch={snap.epoch}
+              verifiedBars={admitted ? snap.verifiedBars : []}
+            />
+          )}
+        </div>
+        </> : workspace === 'Scanner' ? <ScannerWorkspace frame={admitted} synthetic={snap.isSynthetic} onOpenDesk={() => setWorkspace('Desk')} /> : <section className="secondary-workspace"><h2>Research</h2><p>Research trials and replay artifacts are unavailable in this cockpit connection.</p><p className="hint">No results or predictive performance are inferred from the current view.</p></section>}
+        {strips && workspace === 'Desk' && (
+          <div className="strips">
+            {demo ? <DemoStrips /> : <LiveStrip frame={admitted} />}
+          </div>
+        )}
+      </main>
+      <RightRail open={right && !focus} onToggle={() => setRight((value) => !value)} snap={snap} demo={demo} />
+    </div>
+  );
+}
+
+function LiveStrip({ frame }: { frame: SpxStateFrame | null }) {
+  if (!frame) return <p className="hint">No live strip until the bridge admits a frame.</p>;
+  return (
+    <p className="hint">
+      {frame.frame_id.slice(0, 18)}… · {frame.price_origin} · breakout {String(frame.breakout_state)} · flow {(frame.flow?.features ?? []).map((feature) => feature.name).join(', ') || 'none'}
+    </p>
+  );
+}
