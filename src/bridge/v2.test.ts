@@ -11,6 +11,7 @@ import { hasAdmittedChartPrice } from '../components/LiveChart';
 import { activeCopiedTicket } from '../components/RightRail';
 import type { BridgeTransport, SocketHandlers, TransportGetResult } from './client';
 import { frame, health, ladder, plan } from './fixtures';
+import { leasedWorkspaceSnapshot, makeWorkspaceLease } from '../workspaces/lease';
 import { createBridgeSession } from './useBridge';
 import {
   parseSpxBarsResponse,
@@ -680,4 +681,46 @@ describe('bars fetch recovery and revision fencing', () => {
       expect(session.getSnapshot().verifiedBars).toHaveLength(0);
     } finally { session.stop(); }
   });
+});
+
+
+it('records a close/reopen fence before any React render can coalesce the notifications', async () => {
+  const transport = new FakeV2Transport();
+  transport.responses.push({ok:true,status:200,body:snapV2('epoch:batched','1','1')});
+  const session=createBridgeSession({transport,schedule:()=>{}});
+  session.start();await settle();
+  const initial=session.getSnapshot();
+  expect(initial.connectionGeneration).toBe(initial.viewConnectionGeneration);
+  // Deliberately inspect only the final snapshot, as a batched subscriber would.
+  transport.sockets[0]!.handlers.onClose();
+  transport.sockets[0]!.handlers.onOpen();
+  const reopened=session.getSnapshot();
+  expect(reopened.pill).toBe('Live Bridge');
+  expect(reopened.state).not.toBeNull(); // legacy retained receiver, not new proof
+  expect(reopened.connectionGeneration).not.toBe(reopened.viewConnectionGeneration);
+  const lease=makeWorkspaceLease(reopened,Date.now(),0);
+  expect(leasedWorkspaceSnapshot(reopened,lease,Date.now(),1).state).toBeNull();
+  transport.sockets[0]!.handlers.onMessage(snapV2('epoch:batched','2','2'));
+  const fresh=session.getSnapshot();
+  expect(fresh.connectionGeneration).toBe(fresh.viewConnectionGeneration);
+  expect(leasedWorkspaceSnapshot(fresh,makeWorkspaceLease(fresh,Date.now(),2),Date.now(),3).state).not.toBeNull();
+  session.stop();
+});
+
+
+it('does not acknowledge an old HTTP snapshot during reconnect merely because it returned 200', async () => {
+  const transport=new FakeV2Transport();
+  transport.responses.push({ok:true,status:200,body:snapV2('epoch:duplicate','1','1')});
+  transport.responses.push({ok:true,status:200,body:snapV2('epoch:duplicate','1','1')});
+  const queued: (()=>void)[]=[];
+  const session=createBridgeSession({transport,schedule:fn=>void queued.push(fn)});
+  session.start();await settle();
+  transport.sockets[0]!.close();queued[0]!();await settle();
+  const duplicate=session.getSnapshot();
+  expect(duplicate.pill).toBe('Live Bridge');
+  expect(duplicate.connectionGeneration).not.toBe(duplicate.viewConnectionGeneration);
+  expect(leasedWorkspaceSnapshot(duplicate,makeWorkspaceLease(duplicate,Date.now(),0),Date.now(),1).state).toBeNull();
+  transport.sockets[1]!.handlers.onMessage(snapV2('epoch:duplicate','2','2'));
+  expect(session.getSnapshot().connectionGeneration).toBe(session.getSnapshot().viewConnectionGeneration);
+  session.stop();
 });
