@@ -1,4 +1,5 @@
 export type ChartCommand =
+  | { command: 'draw_admitted_level'; frameId: string; asOfUtc: string | number; levelKey: 'orb-high' | 'orb-low' | 'prior-high' | 'prior-low' }
   | { command: 'draw_level'; price: string; label?: string }
   | { command: 'clear_drawings' };
 

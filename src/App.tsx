@@ -19,6 +19,7 @@ const TOGGLE_KEYS: { key: keyof OverlayToggles; label: string }[] = [
 
 export function App() {
   const snap = useBridge();
+  const [chartEvidence, setChartEvidence] = useState<{ frame: SpxStateFrame | null; ready: boolean }>({ frame: null, ready: false });
   const [widths, setWidths] = useState(() => {
     try { const saved = JSON.parse(localStorage.getItem('ceres.desk.widths') ?? '{}'); return { left: clampRail('left', saved.left ?? 256), right: clampRail('right', saved.right ?? 312) }; }
     catch { return { left: 256, right: 312 }; }
@@ -78,7 +79,7 @@ export function App() {
         <button type="button" className="pill" onClick={() => { setWidths({ left: 256, right: 312 }); setLeft(true); setRight(true); setFocus(false); }}>Reset layout</button>
         <a className="vela-link" href="https://github.com/LuxAlgo/Vela" target="_blank" rel="noreferrer">Vela</a>
       </header>
-      <LeftRail open={left && !focus} onToggle={() => setLeft((value) => !value)} frame={admitted} drawingsOn={overlays.drawings} />
+      <LeftRail open={left && !focus} onToggle={() => setLeft((value) => !value)} frame={admitted} drawingsOn={overlays.drawings} annotationReady={workspace === 'Desk' && chartEvidence.ready && chartEvidence.frame === admitted} />
       {left && !focus && <RailDivider side="left" value={widths.left} onChange={value => setWidths(v => ({ ...v, left: value }))} />}
       <main id="desk-chart" className="live-stage">
         {demo && <p className="demo-badge">DEMO DATA — NOT LIVE</p>}
@@ -113,6 +114,7 @@ export function App() {
           ) : (
             <LiveChart
               key={chartInstanceKey}
+              onEvidenceReady={setChartEvidence}
               frame={admitted}
               overlays={overlays}
               epoch={snap.epoch}
