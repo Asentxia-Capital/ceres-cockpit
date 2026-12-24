@@ -13,6 +13,7 @@ import type { BridgeTransport, SocketHandlers, TransportGetResult } from './clie
 import { frame, health, ladder, plan } from './fixtures';
 import { leasedWorkspaceSnapshot, makeWorkspaceLease } from '../workspaces/lease';
 import { createBridgeSession } from './useBridge';
+import { evaluateGate } from './gate';
 import {
   parseSpxBarsResponse,
   parseViewEnvelope,
@@ -723,4 +724,52 @@ it('does not acknowledge an old HTTP snapshot during reconnect merely because it
   transport.sockets[1]!.handlers.onMessage(snapV2('epoch:duplicate','2','2'));
   expect(session.getSnapshot().connectionGeneration).toBe(session.getSnapshot().viewConnectionGeneration);
   session.stop();
+});
+
+function spxOnlySnapshot(): ViewEnvelopeV2 {
+  const env=snapV2('epoch:fetch','4','1');
+  const snapshot=env.snapshot!;
+  snapshot.spxw_ladder={...snapshot.spxw_ladder,status:'unavailable',reason:'feed-unavailable',payload:null};
+  snapshot.spxw_plan={...snapshot.spxw_plan,status:'unavailable',reason:'feed-unavailable',payload:null};
+  return env;
+}
+describe('SPX-only optional options projections',()=>{
+  it('fetches verified SPX bars while unavailable optional options remain absent',async()=>{
+    const transport=new FakeV2Transport();
+    transport.responses.push({ok:true,status:200,body:spxOnlySnapshot()});
+    transport.barsResponses.push({ok:true,status:200,body:barsFixture()});
+    const session=createBridgeSession({transport,schedule:()=>undefined});
+    try {
+      session.start();await settle();await settle();
+      const view=session.getSnapshot();
+      expect(view.state?.spx_price).toBe('5000.00');
+      expect(view.gate.closed).toBe(false);
+      expect(view.verifiedBars).toHaveLength(1);
+      expect(view.ladder).toBeNull();expect(view.plan).toBeNull();
+      expect(view.gate.showLadder).toBe(false);expect(view.gate.showPlan).toBe(false);
+    } finally {session.stop();}
+  });
+  it.each(['ladder','plan'] as const)('preserves an actual %s refusal even with a valid SPX view',section=>{
+    const env=spxOnlySnapshot();const snap=env.snapshot!;
+    if(section==='ladder')snap.spxw_ladder={...snap.spxw_ladder,status:'abstain',reason:'purpose-unauthorized'};
+    else snap.spxw_plan={...snap.spxw_plan,status:'refused',reason:'provenance-unverified'};
+    const receiver=new V2StreamReceiver();expect(receiver.apply(env)).toBe(true);
+    const view=projectV2ReceiverState(receiver);const gate=evaluateGate({offline:false,...view});
+    expect(gate.closed).toBe(true);expect(gate.showLadder).toBe(false);expect(gate.showPlan).toBe(false);
+  });
+  it('does not admit a refused SPX section when both options sections are unavailable',()=>{
+    const env=spxOnlySnapshot();env.snapshot!.spx_state={...env.snapshot!.spx_state,status:'refused',reason:'purpose-unauthorized',payload:null};
+    const receiver=new V2StreamReceiver();expect(receiver.apply(env)).toBe(true);
+    const view=projectV2ReceiverState(receiver);expect(view.state).toBeNull();
+    expect(evaluateGate({offline:false,...view}).closed).toBe(true);
+  });
+});
+
+describe('SPX-only health refusals',()=>{
+  it.each(['RED','UNKNOWN'] as const)('keeps %s health closed without optional options',sentinel=>{
+    const env=spxOnlySnapshot();env.snapshot!.health=healthV2(sentinel);
+    const receiver=new V2StreamReceiver();expect(receiver.apply(env)).toBe(true);
+    const view=projectV2ReceiverState(receiver);
+    expect(evaluateGate({offline:false,...view}).closed).toBe(true);
+  });
 });
