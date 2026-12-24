@@ -1,3 +1,8 @@
+import { drawingTypes } from '@luxalgo/vela/plugin';
+import { ChartLibrary, type ManualDrawing } from './ChartLibrary';
+import { indicatorUnavailable, parsePeriod, type IndicatorSelection } from '../chart/capabilities';
+import { resolveAdmittedLevel } from '../chart/assistant';
+import type { ChartCommand } from '../chart/commands';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Vela, type OHLCV, type VelaTheme } from '@luxalgo/vela';
 import type { SpxStateFrame } from '../bridge/types';
@@ -38,20 +43,23 @@ export function LiveChart({
   overlays,
   epoch,
   verifiedBars = [],
+  onEvidenceReady,
 }: {
   frame: SpxStateFrame | null;
   overlays: OverlayToggles;
   epoch?: string | null;
   verifiedBars?: readonly OhlcvBarV2[];
+  onEvidenceReady?: (value: { frame: SpxStateFrame | null; ready: boolean }) => void;
 }) {
   const providerRef = useRef<string | null>(null);
   const [timeframe, setTimeframe] = useState('5');
   const [hoveredStart, setHoveredStart] = useState<number | null>(null);
-  const [indicatorQuery, setIndicatorQuery] = useState('');
-  const [indicatorOpen, setIndicatorOpen] = useState(false);
-  const [indicatorIds, setIndicatorIds] = useState<{ id: string; name: string; length: number }[]>([]);
+  const [indicatorIds, setIndicatorIds] = useState<IndicatorSelection[]>([]);
   const [indicatorSupport, setIndicatorSupport] = useState<string[] | null>(null);
-  const [indicatorLength, setIndicatorLength] = useState('9');
+  const [drawingSupport, setDrawingSupport] = useState<string[]>([]);
+  const [drawingTool, setDrawingTool] = useState<string | null>(null);
+  const [manualDrawings, setManualDrawings] = useState<ManualDrawing[]>([]);
+  const [assistantCommand, setAssistantCommand] = useState<ChartCommand | null>(null);
   const [indicatorError, setIndicatorError] = useState<string | null>(null);
   const [readyBars, setReadyBars] = useState<readonly OhlcvBarV2[] | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -59,10 +67,12 @@ export function LiveChart({
   const loadVersionRef = useRef(0);
   const loadPendingRef = useRef(false);
   const loadFailedRef = useRef(false);
-  const pausedVisibilityRef = useRef(new Map<string, boolean>());
   const processedBarsRef = useRef<readonly OhlcvBarV2[]>(verifiedBars);
   const feedRef = useRef(createBridgeFeed());
-  const drawnRef = useRef<string[]>([]);
+  const authorityRef = useRef({ frame, ready: false });
+  const selectionsRef = useRef(indicatorIds);
+  const reconcilingRef = useRef(false);
+  selectionsRef.current = indicatorIds;
   const overlaysRef = useRef(overlays);
   const lastEpochRef = useRef<string | null>(epoch ?? null);
   const hasSeededHistoryRef = useRef(false);
@@ -104,6 +114,30 @@ export function LiveChart({
     chart.drawings.setClearOnSymbolChange(true);
     chart.addNativeIndicator(LEVEL_LAYER);
     let alive = true;
+    setDrawingSupport(chart.drawings.supported ? drawingTypes().map(item => item.type) : []);
+    const refreshDrawings = () => { if (alive) setManualDrawings(chart.drawings.all().map(item => ({ id: item.id, type: item.type, color: typeof item.style.lineColor === 'string' ? item.style.lineColor : '#79d2ff', width: item.style.lineWidth ?? 1, locked: item.locked ?? false, label: item.text?.value ?? '' }))); };
+    const stopDrawings = [chart.on('drawing:created', refreshDrawings), chart.on('drawing:edited', refreshDrawings), chart.on('drawing:removed', refreshDrawings), chart.on('drawing:history', refreshDrawings), chart.on('drawing:replaced', refreshDrawings), chart.on('drawing:tool', event => { if (alive) setDrawingTool(event.type); })];
+
+    const stopVisibility = chart.on('indicator:visibility', event => {
+      if (reconcilingRef.current || !selectionsRef.current.some(item => item.id === event.id && item.visible !== event.visible)) return;
+      const next = selectionsRef.current.map(item => item.id === event.id ? { ...item, visible: event.visible } : item); selectionsRef.current = next; setIndicatorIds(next);
+    });
+    const stopRemoved = chart.on('indicator:removed', event => {
+      if (!selectionsRef.current.some(item => item.id === event.id)) return;
+      const next = selectionsRef.current.filter(item => item.id !== event.id); selectionsRef.current = next; setIndicatorIds(next);
+    });
+    const stopInputs = chart.on('indicator:inputs', event => {
+      if (reconcilingRef.current) return;
+      const item = selectionsRef.current.find(item => item.id === event.id), handle = chart.indicators().find(item => item.id === event.id);
+      if (!item || !handle) return;
+      const length = parsePeriod(String(handle.inputValues().length));
+      if (length === null) {
+        reconcilingRef.current = true;
+        try { handle.setInputs({ length: item.length }); } finally { reconcilingRef.current = false; }
+        setIndicatorError('Use a whole indicator period from 2 to 250.'); return;
+      }
+      if (length !== item.length) { const next = selectionsRef.current.map(row => row.id === item.id ? { ...row, length } : row); selectionsRef.current = next; setIndicatorIds(next); }
+    });
     const stopIndicatorError = chart.on('indicator:error', () => {
       if (alive) setIndicatorError('Indicator could not be displayed.');
     });
@@ -149,6 +183,8 @@ export function LiveChart({
       loadVersionRef.current += 1;
       loadPendingRef.current = false;
       stopIndicatorError();
+      stopVisibility(); stopRemoved(); stopInputs();
+      for (const stop of stopDrawings) stop();
       stopUnavailable();
       stopUnresolved();
       stopCrosshair();
@@ -158,7 +194,7 @@ export function LiveChart({
       if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
       setBridgeLevels([]);
       feed.reset();
-      drawnRef.current = [];
+
       chart.destroy();
       chartRef.current = null;
       providerRef.current = null;
@@ -176,39 +212,30 @@ export function LiveChart({
       hasSeededHistoryRef.current = false;
       savedRangeRef.current = null;
       setBridgeLevels([]);
-      drawnRef.current = [];
+
     }
     lastEpochRef.current = nextEpoch;
   }, [epoch]);
 
   const chartDataReady = frame != null && readyBars === verifiedBars && lastEpochRef.current === (epoch ?? null);
   const indicatorInputsReady = chartDataReady && verifiedBars.length > 0;
+  useLayoutEffect(() => { onEvidenceReady?.({ frame, ready: indicatorInputsReady }); }, [frame, indicatorInputsReady, onEvidenceReady]);
+  useEffect(() => () => { onEvidenceReady?.({ frame: null, ready: false }); }, [onEvidenceReady]);
   useLayoutEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
     const showCandles = chartDataReady && (hasAdmittedChartPrice(frame) || verifiedBars.length > 0);
     chart.renderer.set({ currentPriceLine: showCandles, priceLabel: showCandles, candleVisible: showCandles });
-    const ownedIds = new Set(indicatorIds.map(item => item.id));
-    for (const id of pausedVisibilityRef.current.keys()) {
-      if (!ownedIds.has(id)) pausedVisibilityRef.current.delete(id);
-    }
-    for (const item of indicatorIds) {
+    authorityRef.current = { frame, ready: indicatorInputsReady };
+    if (!chartDataReady) chart.drawings.setTool(null);
+    reconcilingRef.current = true;
+    try { for (const item of indicatorIds) {
       const handle = chart.indicators().find(candidate => candidate.id === item.id);
-      if (!handle) continue;
-      const canShow = indicatorInputsReady && verifiedBars.length >= item.length;
-      if (!canShow && !pausedVisibilityRef.current.has(item.id)) {
-        pausedVisibilityRef.current.set(item.id, handle.visible);
-        handle.setVisible(false);
-      } else if (canShow && pausedVisibilityRef.current.has(item.id)) {
-        const previouslyVisible = pausedVisibilityRef.current.get(item.id);
-        pausedVisibilityRef.current.delete(item.id);
-        if (previouslyVisible) handle.setVisible(true);
-      }
-    }
+      if (handle) handle.setVisible(indicatorInputsReady && verifiedBars.length >= item.length && item.visible);
+    } } finally { reconcilingRef.current = false; }
   }, [chartDataReady, epoch, frame, indicatorIds, indicatorInputsReady, verifiedBars]);
 
   useEffect(() => {
-    setBridgeLevels(selectedLevels(frame, overlays));
     const mapped: OHLCV[] = [];
     for (const bar of verifiedBars) {
       const time = nsToMs(bar.start_time_utc);
@@ -274,34 +301,16 @@ export function LiveChart({
     }
   }, [frame, overlays, verifiedBars, timeframe]);
 
-  useEffect(() => {
-    if (overlays.drawings) return;
-    const chart = chartRef.current;
-    if (!chart) return;
-    for (const id of drawnRef.current) chart.drawings.remove(id);
-    drawnRef.current = [];
-  }, [overlays.drawings]);
+  useLayoutEffect(() => {
+    const line = assistantCommand ? resolveAdmittedLevel(assistantCommand, frame) : null;
+    setBridgeLevels([...selectedLevels(frame, overlays), ...(line && indicatorInputsReady && overlays.drawings ? [line] : [])]);
+  }, [frame, overlays, indicatorInputsReady, assistantCommand]);
 
-  useEffect(() => {
-    return onChartCommand((command) => {
-      const chart = chartRef.current;
-      if (!chart) return;
-      if (command.command === 'clear_drawings') {
-        for (const id of drawnRef.current) chart.drawings.remove(id);
-        drawnRef.current = [];
-        return;
-      }
-      if (!overlaysRef.current.drawings) return;
-      const price = displayPrice(command.price);
-      if (price == null) return;
-      const drawing = chart.drawings.add('hline', {
-        anchors: [{ time: Date.now(), price }],
-        text: { value: command.label ?? command.price, size: 'small', hAlign: 'right', vAlign: 'center' },
-        style: { lineColor: '#79d2ff', lineWidth: 1, lineStyle: 'dashed' },
-      });
-      if (drawing) drawnRef.current.push(drawing.id);
-    });
-  }, []);
+  useEffect(() => onChartCommand(command => {
+    if (command.command === 'clear_drawings') { setAssistantCommand(null); return; }
+    const current = authorityRef.current;
+    if (current.ready && overlaysRef.current.drawings && resolveAdmittedLevel(command, current.frame)) setAssistantCommand(command);
+  }), []);
 
   const hasVerified = verifiedBars.length > 0;
   const admittedNow = hasAdmittedChartPrice(frame);
@@ -334,46 +343,35 @@ export function LiveChart({
         const duration = nsToMs(last.end_time_utc) - nsToMs(last.start_time_utc);
         chartRef.current?.setVisibleRange({ from: nsToMs(first.start_time_utc), to: nsToMs(last.end_time_utc) + duration });
       }}>Reset view</button><span className="hint">Other timeframes unavailable until aggregation is verified</span></div>
-      <div className="indicator-toolbar">
-        <button type="button" aria-expanded={indicatorOpen} onClick={() => setIndicatorOpen(v => !v)}>Indicators</button>
-        {indicatorOpen && <div className="indicator-popover">
-          <label htmlFor="indicator-search">Search indicators</label>
-          <input id="indicator-search" value={indicatorQuery} onChange={e => setIndicatorQuery(e.target.value)} placeholder="Search" />
-          <label htmlFor="indicator-length">Period (2–250 bars)</label>
-          <input id="indicator-length" type="number" min="2" max="250" step="1" value={indicatorLength} onChange={e => setIndicatorLength(e.target.value)} />
-          <p className="hint">Visual previews use chart candles, including any price-assembled tail. They are not verified signals.</p>
-          {([['ema', 'Exponential moving average', 'EMA'], ['sma', 'Simple moving average', 'SMA']] as const)
-            .filter(([type, title, short]) => `${type} ${title} ${short}`.toLowerCase().includes(indicatorQuery.toLowerCase().trim()))
-            .map(([type, title, short]) => {
-              const length = Number(indicatorLength);
-              const validLength = /^\d+$/.test(indicatorLength) && Number.isInteger(length) && length >= 2 && length <= 250;
-              const supported = indicatorSupport?.includes(type) ?? false;
-              const enoughBars = validLength && verifiedBars.length >= length;
-              return <div className="indicator-choice" key={type}>
-                <span>{title}</span>
-                <button type="button" disabled={!indicatorInputsReady || !supported || !enoughBars} onClick={() => {
-                  try {
-                    const handle = chartRef.current?.addNativeIndicator(type, { inputs: { length } });
-                    if (handle) { setIndicatorError(null); setIndicatorIds(ids => [...ids, { id: handle.id, name: short, length }]); }
-                  } catch { setIndicatorError('Indicator could not be displayed.'); }
-                }}>Add {short}</button>
-                {!supported && <small>{indicatorSupport === null ? 'Checking support…' : 'Unavailable for this chart'}</small>}
-              </div>;
-            })}
-          <p className="hint">The period requires that many verified bars. Volume, VWAP and additional indicators are unavailable.</p>
-          {indicatorError && <p role="alert">{indicatorError}</p>}
-          {indicatorIds.length > 0 && !indicatorInputsReady && <p className="hint">Indicator previews are paused until current verified history is ready.</p>}
-          {indicatorIds.map(item => <button key={item.id} type="button" onClick={() => {
-            chartRef.current?.indicators().find(handle => handle.id === item.id)?.remove();
-            setIndicatorIds(ids => ids.filter(row => row.id !== item.id));
-          }}>Remove {item.name} ({item.length})</button>)}
-        </div>}
-      </div>
+      <ChartLibrary support={indicatorSupport} ready={indicatorInputsReady} bars={verifiedBars.length} indicators={indicatorIds} error={indicatorError}
+        add={(type, length) => {
+          if (selectionsRef.current.length >= 8 || indicatorUnavailable(type, indicatorSupport, indicatorInputsReady, verifiedBars.length, length)) return;
+          try {
+            const handle = chartRef.current?.addNativeIndicator(type, { inputs: { length } });
+            if (handle) { const next = [...selectionsRef.current, { id: handle.id, type, name: type.toUpperCase(), length, visible: true }]; selectionsRef.current = next; setIndicatorIds(next); setIndicatorError(null); }
+          } catch { setIndicatorError('Indicator could not be displayed.'); }
+        }}
+        update={(id, changes) => {
+          const item = selectionsRef.current.find(row => row.id === id);
+          if (!item) return;
+          if (changes.length !== undefined && indicatorUnavailable(item.type, indicatorSupport, indicatorInputsReady, verifiedBars.length, changes.length)) return;
+          try { const handle = chartRef.current?.indicators().find(row => row.id === id); if (!handle) return;
+            if (changes.length !== undefined) handle.setInputs({ length: changes.length });
+            const next = selectionsRef.current.map(row => row.id === id ? { ...row, ...changes } : row); selectionsRef.current = next; setIndicatorIds(next); setIndicatorError(null);
+          } catch { setIndicatorError('Indicator settings could not be applied.'); }
+        }}
+        remove={id => { chartRef.current?.indicators().find(handle => handle.id === id)?.remove(); const next = selectionsRef.current.filter(row => row.id !== id); selectionsRef.current = next; setIndicatorIds(next); }}
+        drawingSupport={drawingSupport} tool={drawingTool} setTool={tool => { if (tool === null || indicatorInputsReady) chartRef.current?.drawings.setTool(tool); }} drawings={manualDrawings}
+        drawingAction={(action, id) => { const chart = chartRef.current; if (!chart) return; if (action === 'remove' && id) chart.drawings.remove(id); else if (indicatorInputsReady) { if (action === 'undo') chart.drawings.undo(); else if (action === 'redo') chart.drawings.redo(); } }} configureDrawing={(id, values) => {
+          if (!indicatorInputsReady || values.label.length > 80 || !/^#[0-9a-f]{6}$/i.test(values.color) || !Number.isInteger(values.width) || values.width < 1 || values.width > 4) return;
+          const chart = chartRef.current, drawing = chart?.drawings.all().find(item => item.id === id);
+          if (chart && drawing) chart.drawings.update(id, { style: { ...drawing.style, lineColor: values.color, lineWidth: values.width }, locked: values.locked, text: { size: 'small', hAlign: 'right', vAlign: 'center', ...drawing.text, value: values.label } });
+        }} />
       <p className={provenanceClass}>{provenanceNote}</p>
       <div className="candle-readout" aria-label="Verified candle details">
         {hoveredBar ? <><span>{hoverTime} ET · bar start</span><span>O {hoveredBar.open}</span><span>H {hoveredBar.high}</span><span>L {hoveredBar.low}</span><span>C {hoveredBar.close}</span></> : <span>Move over a verified candle for OHLC details.</span>}
       </div>
-      <div ref={hostRef} className="vela-host" />
+      <div ref={hostRef} className="vela-host" style={{ visibility: chartDataReady ? 'visible' : 'hidden' }} />
     </div>
   );
 }
