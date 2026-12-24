@@ -1,7 +1,7 @@
-# Scanner and research handoff
+# SPX-only projection handoff
 
-- Scope: admitted SPX scanner and completed-bar review; live activation gated.
-- Files: workspace model/lease, Scanner/Research UI, App/layout, transport fences.
-- Verified: 93 tests, typecheck, lint, build, Chromium and independent review.
-- Limits: current-history review only; trials, exports and wider universe unavailable.
-- Next: owner approval, scoped PR, green CI and verified merge.
+- Scope: unavailable optional options stay absent; real refusals stay closed.
+- Files: bridge/v2.ts and bridge/v2.test.ts; Desk behavior otherwise unchanged.
+- Verified: 99 tests, typecheck, lint and build; synthetic browser evidence.
+- Safety: no provider, rights, execution or production quality changes.
+- Next: gated owner review with the matching backend; no push or activation.

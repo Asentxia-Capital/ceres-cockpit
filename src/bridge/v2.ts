@@ -559,7 +559,7 @@ export function projectV2ReceiverState(rx: V2StreamReceiver): ProjectedV2View {
   const state: SpxStateFrame | null =
     rx.spxState && rx.spxState.status === 'ok' && rx.spxState.payload ? rx.spxState.payload : null;
 
-  const ladder: SpxwLadderResponse | null = rx.spxwLadder
+  const ladder: SpxwLadderResponse | null = rx.spxwLadder && rx.spxwLadder.status !== 'unavailable'
     ? rx.spxwLadder.status === 'ok' && rx.spxwLadder.payload
       ? {
           schema_version: '2.0.0',
@@ -579,7 +579,7 @@ export function projectV2ReceiverState(rx: V2StreamReceiver): ProjectedV2View {
         }
     : null;
 
-  const plan: SpxwPlanResponse | null = rx.spxwPlan
+  const plan: SpxwPlanResponse | null = rx.spxwPlan && rx.spxwPlan.status !== 'unavailable'
     ? rx.spxwPlan.status === 'ok' && rx.spxwPlan.payload
       ? {
           schema_version: '2.0.0',
