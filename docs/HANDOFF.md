@@ -1,6 +1,7 @@
-# Library and assistant handoff
+# Scanner and research handoff
 
-- Scope: staged Vela library and local assistant; provider gates unchanged.
-- Files: ChartLibrary, assistant/capability helpers, App/rails/chart and tests.
-- Verified: 58 tests, typecheck, lint, build, browser and independent review.
-- Next: owner approval, scoped PR, green CI and verified merge; preserve work.
+- Scope: admitted SPX scanner and completed-bar review; live activation gated.
+- Files: workspace model/lease, Scanner/Research UI, App/layout, transport fences.
+- Verified: 93 tests, typecheck, lint, build, Chromium and independent review.
+- Limits: current-history review only; trials, exports and wider universe unavailable.
+- Next: owner approval, scoped PR, green CI and verified merge.

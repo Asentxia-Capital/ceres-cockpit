@@ -12,6 +12,9 @@ import type {
 } from './types';
 
 export interface BridgeSnapshot {
+  /** Client event-boundary fences; never read from provider/wire payloads. */
+  connectionGeneration?: number;
+  viewConnectionGeneration?: number;
   pill: ConnectionPill;
   health: HealthResponse | null;
   state: SpxStateFrame | null;
@@ -58,6 +61,8 @@ function emptyGate(offline: boolean, authRequired = false): GateDecision {
 
 function emptyV2Fields() {
   return {
+    connectionGeneration: 0,
+    viewConnectionGeneration: -1,
     epoch: null as string | null,
     revision: null as string | null,
     marketGeneration: null as string | null,
@@ -105,6 +110,8 @@ export function createBridgeSession(options?: {
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let generation = 0;
   let localPurgeSeq = 0;
+  let connectionGeneration = 0;
+  let viewConnectionGeneration = -1;
   let wasGateClosed = false;
   let verifiedBars: readonly OhlcvBarV2[] = [];
   let barsProvenance: 'none' | 'committed-storage' = 'none';
@@ -191,7 +198,7 @@ export function createBridgeSession(options?: {
   }
 
   function emit(next: BridgeSnapshot): void {
-    snapshot = next;
+    snapshot = { ...next, connectionGeneration, viewConnectionGeneration };
     for (const listener of listeners) listener();
   }
 
@@ -390,7 +397,8 @@ export function createBridgeSession(options?: {
           paintFromReceiver('Reconnecting', env.reason ?? 'snapshot-inconsistent');
           continue;
         }
-        receiver.apply(env);
+        const accepted = receiver.apply(env);
+        if (accepted && env.kind === 'snapshot') viewConnectionGeneration = connectionGeneration;
         paintFromReceiver(snapshot.pill === 'Live Bridge' ? 'Live Bridge' : 'Reconnecting', null);
         return true;
       }
@@ -479,12 +487,14 @@ export function createBridgeSession(options?: {
         if (!accepted) {
           return;
         }
+        if (env.kind === 'snapshot') viewConnectionGeneration = connectionGeneration;
         paintFromReceiver('Live Bridge', null);
       },
       onClose() {
         if (closed || token !== socketToken || stopped || gen !== generation) return;
         closed = true;
         if (snapshot.pill === 'Bridge Offline' || snapshot.pill === 'Auth Required') return;
+        connectionGeneration += 1;
         paintFromReceiver('Reconnecting', null);
         scheduleReconnect(gen);
       },
