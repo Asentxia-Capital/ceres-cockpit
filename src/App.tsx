@@ -84,6 +84,7 @@ export function App() {
         <button type="button" className={demo ? 'pill on' : 'pill'} onClick={() => setForceDemo((value) => !value)}>
           Offline / Demo Preview
         </button>
+        <a className="secondary-link" href="/market-desk">Market Desk demo</a>
         <a className="secondary-link" href={workspaceUrl(workspace === 'Research' ? 'Research' : 'Scanner', true)} target="_blank" rel="noopener noreferrer">Open secondary window</a>
         {route.secondary && <span className="chip">Independent window</span>}
         <button type="button" className={strips ? 'pill on' : 'pill'} onClick={() => setStrips((value) => !value)}>Strips</button>
