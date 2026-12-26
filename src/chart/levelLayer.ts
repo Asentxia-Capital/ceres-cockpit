@@ -12,13 +12,15 @@ interface Payload {
   lines: LevelLine[];
 }
 
-let context: NativeIndicatorContext | null = null;
-let lines: LevelLine[] = [];
+const DEFAULT_SCOPE = 'bridge-desk';
+const levelsByScope = new Map<string, LevelLine[]>();
+const contextsByScope = new Map<string, Set<NativeIndicatorContext>>();
 let registered = false;
 
-export function setBridgeLevels(next: LevelLine[]): void {
-  lines = next;
-  context?.pushData({ lines } satisfies Payload);
+export function setBridgeLevels(lines: LevelLine[], scope = DEFAULT_SCOPE): void {
+  if (lines.length) levelsByScope.set(scope, lines);
+  else levelsByScope.delete(scope);
+  for (const context of contextsByScope.get(scope) ?? []) context.pushData({ lines } satisfies Payload);
 }
 
 export function registerBridgeLevels(): void {
@@ -51,29 +53,30 @@ export function registerBridgeLevels(): void {
     overlay: true,
     legend: false,
     catalog: false,
-    inputsSchema: () => [],
-    defaultInputs: () => ({}),
+    inputsSchema: () => [{ key: 'scope', type: 'string', title: 'Overlay scope', defval: DEFAULT_SCOPE }],
+    defaultInputs: () => ({ scope: DEFAULT_SCOPE }),
     create: () => {
       let localCtx: NativeIndicatorContext | null = null;
+      let scope = DEFAULT_SCOPE;
+      const publish = () => localCtx?.pushData({ lines: levelsByScope.get(scope) ?? [] } satisfies Payload);
       return {
-        start(ctx) {
+        start(ctx, inputs) {
+          scope = typeof inputs.scope === 'string' ? inputs.scope : DEFAULT_SCOPE;
           localCtx = ctx;
-          context = ctx;
-          ctx.pushData({ lines });
+          const contexts = contextsByScope.get(scope) ?? new Set<NativeIndicatorContext>();
+          contexts.add(ctx);
+          contextsByScope.set(scope, contexts);
+          publish();
         },
-        onBars() {
-          context?.pushData({ lines });
-        },
+        onBars: publish,
         onViewport() {},
-        setInputs() {
-          context?.pushData({ lines });
-        },
+        setInputs: publish,
         suspend() {},
-        resume() {
-          context?.pushData({ lines });
-        },
+        resume: publish,
         stop() {
-          if (localCtx && context === localCtx) context = null;
+          const contexts = contextsByScope.get(scope);
+          if (localCtx) contexts?.delete(localCtx);
+          if (!contexts?.size) contextsByScope.delete(scope);
           localCtx = null;
         },
       };

@@ -144,7 +144,7 @@ export function groupConfirmedSwings(swings: readonly SwingPivot[]) {
   return [...groups.values()];
 }
 
-function StructureContext({ frame }: { frame: BridgeSnapshot['state'] }) {
+export function StructureContext({ frame }: { frame: BridgeSnapshot['state'] }) {
   const levels = nearestLevels(frame);
   if (!frame) return <p className="hint">Structure withheld until current evidence is admitted.</p>;
   return <div className="structure-context">
@@ -161,7 +161,7 @@ function StructureContext({ frame }: { frame: BridgeSnapshot['state'] }) {
   </div>;
 }
 
-function LevelList({ frame }: { frame: BridgeSnapshot['state'] }) {
+export function LevelList({ frame }: { frame: BridgeSnapshot['state'] }) {
   if (!frame) return <p className="hint">No admitted SPX levels.</p>;
   const levels = frame.levels;
   return (
