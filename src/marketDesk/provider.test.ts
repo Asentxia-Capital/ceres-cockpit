@@ -171,8 +171,8 @@ describe('owner chart and comparison requests', () => {
       const fetcher = vi.fn<typeof fetch>()
         .mockResolvedValueOnce(reply(ownerData('SPX', 4920)))
         .mockResolvedValueOnce(reply(ownerData('SPY', 488)));
-      const summary = vi.fn();
-      const feed = createMarketProvider(ownerCatalog, () => ({ ticker: 'SPY', timeframe: '5' }), vi.fn(), fetcher, summary);
+      const summary = vi.fn(), observeReads = vi.fn();
+      const feed = createMarketProvider(ownerCatalog, () => ({ ticker: 'SPY', timeframe: '5' }), vi.fn(), fetcher, summary, observeReads);
       const spx = vi.fn(), spy = vi.fn();
       const stopSpx = feed.provider.subscribe!('SPX', '5', spx);
       const stopSpy = feed.provider.subscribe!('SPY', '5', spy);
@@ -180,6 +180,7 @@ describe('owner chart and comparison requests', () => {
       expect(spx).toHaveBeenCalledWith(expect.objectContaining({ close: 4920 }));
       expect(spy).toHaveBeenCalledWith(expect.objectContaining({ close: 488 }));
       expect(summary).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ticker: 'SPY' }));
+      expect(observeReads).toHaveBeenCalledTimes(2);
       stopSpx();
       stopSpy();
       feed.close();

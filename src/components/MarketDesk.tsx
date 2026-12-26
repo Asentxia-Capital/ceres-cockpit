@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { VelaWorkspace, memoryStorageAdapter } from '@luxalgo/vela/workspace';
 import type { Vela } from '@luxalgo/vela';
 import { OwnerChartTools } from './OwnerChartTools';
@@ -8,98 +8,43 @@ import { installOwnerStudies } from '../marketDesk/nativeStudies';
 import { ownerDrawingCatalog } from '../marketDesk/nativeDrawings';
 import { createMarketProvider, type Selection } from '../marketDesk/provider';
 import {
-  decodeCatalog, INTERVALS, MARKET_URL, OWNER_URL, MarketAccessError, marketJson, SESSION_ZONE, signInOwner, VELA_INTERVAL,
+  chartInterval, INTERVALS, SESSION_ZONE, VELA_INTERVAL,
   type Catalog, type Sample,
 } from '../marketDesk/protocol';
 import { OWNER_DESK_THEME } from '../marketDesk/ownerTheme';
+import { useMarketCatalog, type MarketCatalogState } from '../marketDesk/useMarketCatalog';
+import { applyDeskIntent, type DeskIntent } from '../marketDesk/comparison';
+import { OWNER_STATE } from '../marketDesk/watchlist';
 import './marketDesk.css';
 
-type Connection = 'loading' | 'auth-required' | 'unavailable';
+type CellReadout = { id: string; selection: Selection; active: boolean; sample?: Sample };
 const DISPLAY_TIME = new Intl.DateTimeFormat('en-US', {
   timeZone: SESSION_ZONE, month: 'short', day: 'numeric', year: 'numeric',
   hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
 });
 const DISPLAY_PRICE = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function useMarketCatalog(owner: boolean) {
-  const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [connection, setConnection] = useState<Connection>('loading');
-  const failure = useCallback((error: unknown) => {
-    setCatalog(null);
-    setConnection(error instanceof MarketAccessError ? 'auth-required' : 'unavailable');
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    let signedIn = false;
-    let pending: AbortController | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const check = async () => {
-      if (pending || !alive) return;
-      const request = new AbortController();
-      pending = request;
-      try {
-        if (owner && !signedIn) {
-          await signInOwner(request.signal);
-          signedIn = true;
-        }
-        const path = owner ? OWNER_URL + '/market' : MARKET_URL;
-        const next = decodeCatalog(await marketJson(path + '/catalog', request.signal), owner);
-        if (alive && !request.signal.aborted) {
-          setCatalog(current => JSON.stringify(current) === JSON.stringify(next) ? current : next);
-        }
-      } catch (error) {
-        if (error instanceof MarketAccessError) signedIn = false;
-        if (alive && !request.signal.aborted) failure(error);
-      } finally {
-        if (pending === request) {
-          pending = undefined;
-          if (alive) timer = setTimeout(() => void check(), 2000);
-        }
-      }
-    };
-    const disconnect = () => {
-      pending?.abort();
-      pending = undefined;
-      clearTimeout(timer);
-      failure(new Error('Offline'));
-    };
-    const reconnect = () => {
-      clearTimeout(timer);
-      void check();
-    };
-    void check();
-    window.addEventListener('offline', disconnect);
-    window.addEventListener('online', reconnect);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-      pending?.abort();
-      window.removeEventListener('offline', disconnect);
-      window.removeEventListener('online', reconnect);
-    };
-  }, [failure, owner]);
-  return { catalog, connection, failure };
-}
-
-function MarketChart({ catalog, failure, onSample, onFocus, focus, structureFrame, structureVisible = true }: {
+function MarketChart({ catalog, failure, onSample, onFocus, focus, structureFrame, structureVisible = true, intent }: {
   catalog: Catalog; failure: (error: unknown) => void;
   onSample?: (sample: Sample | undefined) => void; onFocus?: () => void; focus?: boolean;
   structureFrame?: SpxStateFrame | null;
   structureVisible?: boolean;
+  intent?: DeskIntent;
 }) {
   const container = useRef<HTMLDivElement>(null);
+  const workspaceRef = useRef<VelaWorkspace>(null);
   const [chart, setChart] = useState<{ instance: Vela; id: string }>();
   const [sample, setSample] = useState<Sample>();
   const [loading, setLoading] = useState(true);
+  const [comparison, setComparison] = useState<CellReadout[]>([]);
   useEffect(() => {
     if (!container.current) return;
     const instrument = catalog.instruments.find(item => item.ticker === catalog.defaultTicker)!;
     const timeframe = VELA_INTERVAL[instrument.defaultInterval];
     const owner = catalog.mode === 'owner';
     let requestedMarket = (): Selection => ({ ticker: instrument.ticker, timeframe });
-    const feed = createMarketProvider(catalog, () => requestedMarket(), failure, fetch, setSample);
+    let refreshComparison = () => {};
+    const feed = createMarketProvider(catalog, () => requestedMarket(), failure, fetch, setSample, () => refreshComparison());
 
     const uninstallStudies = owner ? installOwnerStudies() : undefined;
     const workspace = new VelaWorkspace(container.current, {
@@ -124,15 +69,27 @@ function MarketChart({ catalog, failure, onSample, onFocus, focus, structureFram
       bottombar: owner,
       watermark: false,
     });
+    workspaceRef.current = workspace;
     const marketChart = workspace.chart;
-    requestedMarket = () => {
-      const current = owner ? workspace.chart : marketChart;
-      return { ticker: current.market.symbol ?? instrument.ticker, timeframe: current.market.timeframe ?? timeframe };
+    const selectionFor = (chart: Vela): Selection => ({
+      ticker: chart.market.symbol ?? instrument.ticker, timeframe: chart.market.timeframe ?? timeframe,
+    });
+    requestedMarket = () => selectionFor(owner ? workspace.chart : marketChart);
+    refreshComparison = () => {
+      if (!owner) return;
+      const cells = workspace.cells();
+      setComparison(cells.length > 1 ? cells.map(cell => {
+        const selection = selectionFor(cell.chart);
+        return { id: cell.id, selection, active: cell.id === workspace.active.id, sample: feed.summary(selection) };
+      }) : []);
     };
+
     let observed: Vela | undefined;
     let offChart: (() => void)[] = [];
+    let offCells: (() => void)[] = [];
     const observeActive = () => {
       const current = owner ? workspace.chart : marketChart;
+      refreshComparison();
       if (current === observed) return;
       offChart.forEach(dispose => dispose());
       observed = current;
@@ -148,18 +105,37 @@ function MarketChart({ catalog, failure, onSample, onFocus, focus, structureFram
         }),
       ];
     };
-    observeActive();
+    const observeLayout = () => {
+      offCells.forEach(dispose => dispose());
+      offCells = owner ? workspace.cells().flatMap(({ chart }) => [
+        chart.on('market:changed', refreshComparison),
+        chart.on('load:end', refreshComparison),
+      ]) : [];
+      observeActive();
+    };
+    observeLayout();
     const offActive = workspace.on('cell:active', observeActive);
-    const offLayout = workspace.on('layout:changed', observeActive);
+    const offLayout = workspace.on('layout:changed', observeLayout);
     return () => {
+      workspaceRef.current = null;
       offActive();
       offLayout();
       offChart.forEach(dispose => dispose());
+      offCells.forEach(dispose => dispose());
       feed.close();
       workspace.destroy();
       uninstallStudies?.();
     };
   }, [catalog, failure]);
+  useEffect(() => {
+    const workspace = workspaceRef.current;
+    if (!intent || !workspace || catalog.mode !== 'owner') return;
+    const instrument = catalog.instruments.find(item => item.ticker === intent.ticker);
+    if (instrument) {
+      void applyDeskIntent(workspace, instrument, intent.kind, (container.current?.clientWidth ?? 0) < 660)
+        .catch(() => workspaceRef.current === workspace && workspace.context().toast('Could not open that chart.', 'error'));
+    }
+  }, [catalog, intent]);
   useEffect(() => { onSample?.(sample); }, [onSample, sample]);
   useEffect(() => () => onSample?.(undefined), [onSample]);
 
@@ -177,14 +153,8 @@ function MarketChart({ catalog, failure, onSample, onFocus, focus, structureFram
             <div className="market-desk__facts">
               {sample.owner ? (
                 <>
-                  <strong className="market-desk__state" data-state={sample.owner.state}>{
-                    sample.owner.state === 'closed' ? 'Market Closed'
-                      : sample.owner.state === 'live' ? 'Live'
-                      : sample.owner.state === 'delayed' ? 'Delayed'
-                      : sample.owner.state === 'awaiting' ? 'Waiting for fresh quotes'
-                      : 'Feed unavailable'
-                  }</strong>
-                  <span>{sample.interval} · {sample.owner.session} · {sample.owner.priceBasis === 'quote' ? 'Snapshot' : 'Last candle'}</span>
+                  <strong className="market-desk__state" data-state={sample.owner.state}>{OWNER_STATE[sample.owner.state]}</strong>
+                  <span>{sample.interval} · {sample.owner.session} · {sample.owner.priceBasis === 'quote' ? 'Snapshot' : `Last candle · ${sample.date}`}</span>
                   {sample.owner.previousClose !== null && <span>Prior close {DISPLAY_PRICE.format(sample.owner.previousClose)}</span>}
                   <span>{sample.owner.quoteMs !== null ? 'Quote ' + DISPLAY_TIME.format(sample.owner.quoteMs) : 'Read ' + DISPLAY_TIME.format(sample.owner.asOfMs)}</span>
                 </>
@@ -202,6 +172,18 @@ function MarketChart({ catalog, failure, onSample, onFocus, focus, structureFram
           {onFocus && <button type="button" onClick={onFocus} aria-pressed={focus}>{focus ? 'Exit focus' : 'Focus chart'}</button>}
         </div>}
       </div>
+      {comparison.length > 1 && <div className="market-desk__comparison" role="group" aria-label="Comparison chart status">
+        {comparison.map(({ id, selection, active, sample }) => <button type="button" key={id} aria-pressed={active}
+          onClick={() => workspaceRef.current?.setActiveCell(id)}>
+          <strong>{selection.ticker.split(':').at(-1)} · {chartInterval(selection.timeframe) ?? selection.timeframe}</strong>
+          {sample?.owner ? <>
+            <span data-state={sample.owner.state}>{OWNER_STATE[sample.owner.state]}</span>
+            {sample.owner.state !== 'unavailable' && <time dateTime={new Date(sample.owner.quoteMs ?? sample.owner.asOfMs).toISOString()}>
+              {sample.owner.quoteMs !== null ? 'Quote ' : 'Read '}{DISPLAY_TIME.format(sample.owner.quoteMs ?? sample.owner.asOfMs)}
+            </time>}
+          </> : <span>Waiting for candles</span>}
+        </button>)}
+      </div>}
       {catalog.mode === 'owner' && chart && sample?.ticker === 'SPX' && sample.interval === '5m' &&
         <OwnerStructureOverlay key={chart.id} chart={chart.instance} frame={structureFrame ?? null} enabled={structureVisible} />}
       <div ref={container} className="market-desk__chart" aria-label="Market Desk candlestick chart" />
@@ -209,15 +191,18 @@ function MarketChart({ catalog, failure, onSample, onFocus, focus, structureFram
   );
 }
 
-export function MarketDesk({ owner = false, embedded = false, onSample, onFocus, focus, structureFrame, structureVisible = true }: {
+export function MarketDesk({ owner = false, embedded = false, onSample, onFocus, focus, structureFrame, structureVisible = true, market, intent }: {
   owner?: boolean; embedded?: boolean;
   onSample?: (sample: Sample | undefined) => void; onFocus?: () => void; focus?: boolean;
   structureFrame?: SpxStateFrame | null;
   structureVisible?: boolean;
+  market?: MarketCatalogState;
+  intent?: DeskIntent;
 }) {
-  const { catalog, connection, failure } = useMarketCatalog(owner);
+  const local = useMarketCatalog(owner, !market);
+  const { catalog, connection, failure } = market ?? local;
   const stage = <section className={`market-desk__stage${embedded ? ' market-desk__stage--embedded' : ''}${owner ? ' market-desk__stage--owner' : ''}`} aria-label="Market chart">
-    {catalog ? <MarketChart key={JSON.stringify(catalog)} {...{ catalog, failure, onSample, onFocus, focus, structureFrame, structureVisible }} /> : (
+    {catalog ? <MarketChart key={JSON.stringify(catalog)} {...{ catalog, failure, onSample, onFocus, focus, structureFrame, structureVisible, intent }} /> : (
       <div className="market-desk__empty" role="status">
         {owner ? (connection === 'loading' ? 'Connecting to the local owner app…' : 'Local owner app disconnected. Retrying…')
           : connection === 'auth-required' ? 'Open the private login link printed by the Market Desk demo.'

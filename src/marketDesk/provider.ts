@@ -30,6 +30,7 @@ export function createMarketProvider(
   onFailure: (error: unknown) => void,
   fetcher = fetch,
   onOwnerUpdate?: (sample: Sample) => void,
+  onOwnerRead?: () => void,
 ) {
   const instruments = new Map(catalog.instruments.map(item => [item.ticker, item]));
   const samples = new Map<string, Sample>();
@@ -76,6 +77,7 @@ export function createMarketProvider(
         if (!closed) {
           samples.set(key, sample);
           ownerReadAt.set(key, performance.now());
+          onOwnerRead?.();
         }
         return sample;
       })
@@ -173,6 +175,7 @@ export function createMarketProvider(
               if (previous?.owner) {
                 const unavailable: Sample = { ...previous, owner: { ...previous.owner, state: 'unavailable' } };
                 samples.set(key, unavailable);
+                onOwnerRead?.();
                 if (key === currentKey()) onOwnerUpdate?.(unavailable);
               }
             }

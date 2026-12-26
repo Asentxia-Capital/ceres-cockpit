@@ -1,33 +1,42 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createTabs, ensureUIHost } from '@luxalgo/vela/ui';
 import type { SpxStateFrame } from '../bridge/types';
 import type { Sample } from '../marketDesk/protocol';
 import { OWNER_DESK_THEME } from '../marketDesk/ownerTheme';
 import { AssistantContent } from './LeftRail';
 import { LevelList, StructureContext } from './RightRail';
+import { OwnerScanner, type OwnerScannerProps } from './OwnerScanner';
 import './ownerDesk.css';
 
 const CONTEXT_TABS = [
   { value: 'structure', label: 'Structure' },
   { value: 'assistant', label: 'Assistant' },
   { value: 'feed', label: 'Feed' },
+  { value: 'watchlist', label: 'Watchlist' },
 ];
 
-export function OwnerDeskContext({ open, sample, frame, needsSignIn, levelsVisible, onToggleLevels }: {
+export function OwnerDeskContext({ open, sample, frame, needsSignIn, levelsVisible, onToggleLevels, watchlist, utility }: {
   open: boolean;
   sample?: Sample;
   frame: SpxStateFrame | null;
   needsSignIn: boolean;
   levelsVisible: boolean;
   onToggleLevels: () => void;
+  watchlist: OwnerScannerProps;
+  utility?: { label: 'Scanner' | 'Research'; content: ReactNode; onClose: () => void };
 }) {
+  const [watchlistVisible, setWatchlistVisible] = useState(false);
   const host = useRef<HTMLElement>(null);
   const tabStrip = useRef<HTMLDivElement>(null);
+  const utilityTitle = useRef<HTMLHeadingElement>(null);
   const panels = useRef<Record<string, HTMLElement | null>>({});
   useLayoutEffect(() => {
     if (!host.current || !tabStrip.current) return;
     ensureUIHost(host.current, OWNER_DESK_THEME);
-    const tabs = createTabs({ items: CONTEXT_TABS, variant: 'line' });
+    const tabs = createTabs({
+      items: CONTEXT_TABS, variant: 'line',
+      onValueChange: value => setWatchlistVisible(value === 'watchlist'),
+    });
     tabStrip.current.append(tabs.el);
     for (const item of CONTEXT_TABS) {
       const panel = panels.current[item.value];
@@ -39,7 +48,30 @@ export function OwnerDeskContext({ open, sample, frame, needsSignIn, levelsVisib
     };
   }, []);
 
-  return <aside ref={host} id="owner-context" className="owner-context" aria-label="Desk context" hidden={!open}>
+  const utilityLabel = utility?.label;
+  useLayoutEffect(() => {
+    if (open && utilityLabel) {
+      host.current?.scrollTo(0, 0);
+      utilityTitle.current?.scrollIntoView({ block: 'nearest' });
+      utilityTitle.current?.focus({ preventScroll: true });
+    }
+  }, [open, utilityLabel]);
+
+  return <aside ref={host} id="owner-context" className="owner-context" aria-label={utilityLabel ? `${utilityLabel} panel` : 'Desk context'} hidden={!open}>
+    {open && utility && <section aria-labelledby="owner-utility-title" className="owner-utility"
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        utility.onClose();
+      }}>
+      <header className="owner-utility__header">
+        <h2 id="owner-utility-title" ref={utilityTitle} tabIndex={-1}>{utility.label}</h2>
+        <button type="button" onClick={utility.onClose} aria-label={`Close ${utility.label}`}>Close</button>
+      </header>
+      <div className="owner-context__panel">{utility.content}</div>
+    </section>}
+    <div hidden={Boolean(utility)}>
     <div ref={tabStrip} className="owner-context__tabs" />
     <section ref={el => { panels.current.structure = el; }} className="owner-context__panel">
       <div className="owner-context__heading">
@@ -71,5 +103,9 @@ export function OwnerDeskContext({ open, sample, frame, needsSignIn, levelsVisib
         <div><dt>Volume and order flow</dt><dd>Unavailable</dd></div>
       </dl>
     </section>
+    <section ref={el => { panels.current.watchlist = el; }} className="owner-context__panel">
+      {open && !utility && watchlistVisible && <OwnerScanner {...watchlist} />}
+    </section>
+    </div>
   </aside>;
 }

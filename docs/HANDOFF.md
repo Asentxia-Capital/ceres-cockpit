@@ -1,3 +1,11 @@
+# Chart-first Owner Desk handoff
+
+- Owner mode opens on the Vela chart. Scanner and Research open in the context dock and keep the chart mounted.
+- The dock reuses the existing local watchlist and comparison work. Transport and market status display independently.
+- Chromium verified synthetic closed startup, split charts, keyboard focus, feed loss and session recovery, and two mobile sizes.
+- All 141 frontend tests and four Owner backend tests passed. Typecheck, lint, both build modes, and the existing launcher's PowerShell syntax passed.
+- Milestone 2 follows the verified merge. The existing launcher and activation gates are intact, and the live Moomoo session was outside this test.
+
 # SPX-only projection handoff
 
 - Scope: unavailable optional options stay absent; real refusals stay closed.
