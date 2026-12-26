@@ -103,6 +103,39 @@
 .owner-context__panel .assistant-body { margin: 0; }
 .owner-context__panel .assistant-prompts button { min-height: 30px; }
 
+.trade-setup {
+  margin-bottom: 14px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.trade-setup__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.trade-setup :is(h2, h3, p, dl, dd) { margin: 0; }
+.trade-setup__status {
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.trade-setup__status[data-state="watch"] { color: var(--amber); }
+.trade-setup p { margin-top: 7px; }
+.trade-setup__direction { display: grid; gap: 3px; margin-top: 8px; }
+.trade-setup__scenario { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); }
+.trade-setup__scenario h3 { font-size: 12px; }
+.trade-setup__scenario dl { display: grid; gap: 6px; margin-top: 6px; }
+.trade-setup__scenario dt { font-size: 11px; font-weight: 650; color: var(--muted); }
+.trade-setup__scenario dd { line-height: 1.4; overflow-wrap: anywhere; }
+.trade-setup__scenario ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.trade-setup__scenario li { display: flex; flex-wrap: wrap; gap: 1px 7px; }
+
 .owner-utility__header {
   position: sticky;
   top: 0;

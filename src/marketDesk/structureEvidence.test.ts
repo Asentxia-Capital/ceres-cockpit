@@ -4,6 +4,7 @@ import type { BridgeSnapshot } from '../bridge/useBridge';
 import type { OhlcvBarV2 } from '../bridge/v2';
 import type { Sample } from './protocol';
 import { ownerStructureFrame } from './structureEvidence';
+import { tradeSetup } from './tradeSetup';
 
 const start = 1760000100000;
 const ns = (ms: number) => String(BigInt(ms) * 1_000_000n);
@@ -44,5 +45,19 @@ describe('owner structure chart boundary', () => {
     expect(ownerStructureFrame(snap, { ...sample, ticker: 'SPY' })).toBeNull();
     expect(ownerStructureFrame(snap, { ...sample, interval: '1m' })).toBeNull();
     expect(ownerStructureFrame(snap, { ...sample, owner: { ...sample.owner!, asOfMs: start + 299999 } })).toBeNull();
+  });
+
+  it('withholds Trade Setup when the admitted prefix matches but lacks the latest completed chart bar', () => {
+    const nowMs = start + 600010;
+    const next = { ...sample.bars[0], time: start + 300000 };
+    const active: Sample = { ...sample, bars: [...sample.bars, next], owner: {
+      ...sample.owner!, state: 'live', asOfMs: nowMs, quoteMs: nowMs - 1,
+    } };
+    const state = frame({ as_of_utc: ns(nowMs) });
+    const snapshot = { ...snap, state, asOfUtc: ns(nowMs) };
+    expect(ownerStructureFrame(snapshot, active)).toBe(state);
+    expect(tradeSetup(ownerStructureFrame(snapshot, active), bar, active, false, nowMs)).toEqual({
+      kind: 'withheld', reason: 'Waiting for the latest completed 5m SPX bar to be verified.',
+    });
   });
 });

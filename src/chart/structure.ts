@@ -31,8 +31,8 @@ export function pointDistance(price: string, spot: string): string | null {
   const [a, b, scale] = pair; return formatted(a - b, scale);
 }
 export interface StructuralLevel { price: string; sources: string[]; distance: string; side: 'support' | 'resistance' | 'at level' }
-export function nearestLevels(frame: SpxStateFrame | null): { visible: StructuralLevel[]; all: StructuralLevel[]; hidden: number; unavailable: number } {
-  if (!frame?.spx_price) return { visible: [], all: [], hidden: 0, unavailable: 0 };
+export function nearestLevels(frame: SpxStateFrame | null, reference = frame?.spx_price): { visible: StructuralLevel[]; all: StructuralLevel[]; hidden: number; unavailable: number } {
+  if (!frame || !reference) return { visible: [], all: [], hidden: 0, unavailable: 0 };
   const candidates: { price: string | null; source: string }[] = frame.levels.swings.map(p => ({ price: p.value, source: `Confirmed ${p.side}` }));
   candidates.push({ price: frame.levels.orb_high, source: 'Opening range high' }, { price: frame.levels.orb_low, source: 'Opening range low' });
   if (frame.levels.prior_day) candidates.push({ price: frame.levels.prior_day.high, source: 'Prior session high' }, { price: frame.levels.prior_day.low, source: 'Prior session low' });
@@ -40,7 +40,7 @@ export function nearestLevels(frame: SpxStateFrame | null): { visible: Structura
   const grouped = new Map<string, StructuralLevel>();
   for (const { price, source } of candidates) {
     if (price === null) continue;
-    const distance = pointDistance(price, frame.spx_price);
+    const distance = pointDistance(price, reference);
     if (distance === null) { unavailable++; continue; }
     const key = distance === '-0' ? '0' : distance;
     const existing = grouped.get(key);
