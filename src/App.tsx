@@ -86,6 +86,7 @@ export function App({ owner = false, ownerStructure = false }: { owner?: boolean
   const demo = !owner && (forceDemo || snap.pill === 'Bridge Offline');
   const admitted = owner || demo || snap.gate.closed ? null : snap.state;
   const ownerFrame = ownerStructure ? ownerStructureFrame(workspaceSnap, ownerSample) : null;
+  const needsOwnerEvidenceSignIn = ownerStructure && snap.authRequired;
   const chartInstanceKey = `${snap.chartPurgeSeq}:${snap.epoch ?? 'none'}:${snap.isSynthetic ? 'syn' : 'live'}`;
 
   useEffect(() => {
@@ -217,7 +218,8 @@ export function App({ owner = false, ownerStructure = false }: { owner?: boolean
       {deskRails && right && !focus && <RailDivider side="right" value={widths.right} onChange={value => setWidths(v => ({ ...v, right: value }))} />}
       {deskRails && (owner
         ? <OwnerDeskContext open={ownerDockOpen} sample={ownerSample} frame={ownerFrame}
-            needsSignIn={ownerStructure && snap.authRequired} levelsVisible={ownerLevelsVisible}
+            setupBar={workspaceSnap.verifiedBars.at(-1)}
+            needsSignIn={needsOwnerEvidenceSignIn} levelsVisible={ownerLevelsVisible}
             onToggleLevels={() => setOwnerLevelsVisible(value => !value)}
             watchlist={ownerWatchlist}
             utility={ownerPanel ? {

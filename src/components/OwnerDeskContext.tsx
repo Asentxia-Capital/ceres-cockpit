@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createTabs, ensureUIHost } from '@luxalgo/vela/ui';
 import type { SpxStateFrame } from '../bridge/types';
+import type { OhlcvBarV2 } from '../bridge/v2';
 import type { Sample } from '../marketDesk/protocol';
 import { OWNER_DESK_THEME } from '../marketDesk/ownerTheme';
 import { AssistantContent } from './LeftRail';
 import { LevelList, StructureContext } from './RightRail';
 import { OwnerScanner, type OwnerScannerProps } from './OwnerScanner';
+import { TradeSetupPanel } from './TradeSetupPanel';
 import './ownerDesk.css';
 
 const CONTEXT_TABS = [
@@ -15,10 +17,11 @@ const CONTEXT_TABS = [
   { value: 'watchlist', label: 'Watchlist' },
 ];
 
-export function OwnerDeskContext({ open, sample, frame, needsSignIn, levelsVisible, onToggleLevels, watchlist, utility }: {
+export function OwnerDeskContext({ open, sample, frame, setupBar, needsSignIn, levelsVisible, onToggleLevels, watchlist, utility }: {
   open: boolean;
   sample?: Sample;
   frame: SpxStateFrame | null;
+  setupBar?: OhlcvBarV2;
   needsSignIn: boolean;
   levelsVisible: boolean;
   onToggleLevels: () => void;
@@ -74,6 +77,7 @@ export function OwnerDeskContext({ open, sample, frame, needsSignIn, levelsVisib
     <div hidden={Boolean(utility)}>
     <div ref={tabStrip} className="owner-context__tabs" />
     <section ref={el => { panels.current.structure = el; }} className="owner-context__panel">
+      <TradeSetupPanel frame={frame} bar={setupBar} sample={sample} needsSignIn={needsSignIn} />
       <div className="owner-context__heading">
         <h2>Structural levels</h2>
         <label className="owner-context__overlay">
