@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -29,14 +29,13 @@ function walk(rel: string, seen = new Set<string>()): Set<string> {
     for (const match of line.matchAll(/from '(\.[^']+)'/g)) {
       const spec = match[1] ?? '';
       const base = resolve(dirname(file), spec);
-      const next = base.endsWith('.ts') || base.endsWith('.tsx') ? base : `${base}.ts`;
-      const alt = `${base}.tsx`;
-      try {
-        readFileSync(next);
-        walk(next.slice(root.length + 1), seen);
-      } catch {
-        walk(alt.slice(root.length + 1), seen);
+      if (base.endsWith('.json')) {
+        JSON.parse(readFileSync(base, 'utf8'));
+        continue;
       }
+      const next = base.endsWith('.ts') || base.endsWith('.tsx') ? base : `${base}.ts`;
+      const target = existsSync(next) ? next : `${base}.tsx`;
+      walk(target.slice(root.length + 1), seen);
     }
   }
   return seen;

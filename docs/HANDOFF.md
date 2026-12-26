@@ -21,3 +21,11 @@
 - The default chart uses setup levels. More levels adds verified references. Stale, failed, or refused setups clear their actionable lines.
 - A current quote can preview an edge test. A held retest or failed breakout uses committed bars.
 - Review the synthetic Chromium screenshots before approving the paired Milestone 1 PRs. Live activation is gated and orders are disabled.
+
+## Milestone 2 Desk context handoff
+
+- Open **Regime & calendar** in the Owner Desk or Focus Mode for VIX ratios, the cash-SPX opening gap, and U.S. macro releases.
+- Ratios clear on expiry or verified-view invalidation. The gap also requires matched SPX 5m evidence from the current cash session.
+- `src/marketDesk/macroSchedule.json` mirrors the observed public Fed/BLS schedule in epoch milliseconds. The revision and observation date are visible.
+- Missing or unverified market inputs read **Unavailable**. The public calendar stays visible independently of the market feed.
+- The staged UI is ready for review. Live activation, strategy eligibility, and order execution are gated.

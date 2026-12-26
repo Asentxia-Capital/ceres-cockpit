@@ -222,7 +222,19 @@ function validOpeningRange(input: unknown, minutes: number) {
 }
 
 export function validDeskProjection(payload: unknown, cutoff: string) {
-  const levels = asRecord(asRecord(payload)?.levels);
+  const frame = asRecord(payload);
+  const volatility = frame?.desk_volatility;
+  if (volatility != null) {
+    const row = asRecord(volatility);
+    if (!row || row.schema_version !== '1.0.0' || !isExactDigits(cutoff) || cutoff.length > 19
+      || !isExactDigits(row.evidence_cutoff_utc) || row.evidence_cutoff_utc.length > 19
+      || BigInt(row.evidence_cutoff_utc) > BigInt(cutoff)
+      || typeof row.records_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(row.records_sha256)
+      || !Array.isArray(row.sources) || row.sources.length < 1 || row.sources.length > 3 || !row.sources.every(isNonBlankString)
+      || !validDeskValue(row.vix1d_vix, true)
+      || !validDeskValue(row.vix9d_vix, true) || (row.vix1d_vix === null && row.vix9d_vix === null)) return false;
+  }
+  const levels = asRecord(frame?.levels);
   if (levels?.desk == null) return true;
   if (!isExactDigits(cutoff) || cutoff.length > 19) return false;
   const d = asRecord(levels.desk);
@@ -232,6 +244,7 @@ export function validDeskProjection(payload: unknown, cutoff: string) {
   if (d.bar_end_utc === null && (d.or30 !== null || d.or60 !== null || d.rsi14 !== null)) return false;
   if (d.daily_sma5 !== null && (!boundedDecimal(d.daily_sma5) || Number(d.daily_sma5) <= 0)) return false;
   if (d.rsi14 !== null && (!boundedDecimal(d.rsi14) || compareNonnegativeDecimals(d.rsi14, '100') > 0)) return false;
+  if (d.opening_gap != null && (d.bar_end_utc === null || !validDeskValue(d.opening_gap, false))) return false;
   if (d.prior_day === null) return true;
   const p = asRecord(d.prior_day);
   if (!p || typeof p.session_date !== 'string' || !dateShape.test(p.session_date) || p.session_date >= d.session_date) return false;
@@ -239,6 +252,16 @@ export function validDeskProjection(payload: unknown, cutoff: string) {
   return boundedDecimal(open) && boundedDecimal(high) && boundedDecimal(low) && boundedDecimal(close)
     && Number(low) > 0 && compareNonnegativeDecimals(low, open) <= 0 && compareNonnegativeDecimals(low, close) <= 0
     && compareNonnegativeDecimals(high, open) >= 0 && compareNonnegativeDecimals(high, close) >= 0;
+}
+
+function validDeskValue(input: unknown, positive: boolean) {
+  if (input === null) return true;
+  const row = asRecord(input);
+  return Boolean(row && row.schema_version === '1.0.0'
+    && isExactDecimalString(row.value) && row.value.length <= 64 && Number.isFinite(Number(row.value))
+    && (positive ? Number(row.value) > 0 : Number(row.value) > -100)
+    && isExactDigits(row.fresh_until_utc) && row.fresh_until_utc.length <= 19
+    && BigInt(row.fresh_until_utc) <= 9223372036854775807n);
 }
 
 function isOhlcvBarV2(value: unknown): value is OhlcvBarV2 {

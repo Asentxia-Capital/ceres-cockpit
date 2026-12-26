@@ -16,6 +16,7 @@ import { OVERLAYS_ON, type OverlayToggles } from './chart/levels';
 import type { SpxStateFrame } from './bridge/types';
 import type { Sample } from './marketDesk/protocol';
 import { ownerStructureFrame } from './marketDesk/structureEvidence';
+import { verifiedMarketContext } from './marketDesk/marketContext';
 import { OwnerScanner, type OwnerScannerProps } from './components/OwnerScanner';
 import { useMarketCatalog } from './marketDesk/useMarketCatalog';
 import { useTradeSetup } from './marketDesk/useTradeSetup';
@@ -90,6 +91,7 @@ export function App({ owner = false, ownerStructure = false }: { owner?: boolean
   const demo = !owner && (forceDemo || snap.pill === 'Bridge Offline');
   const admitted = owner || demo || snap.gate.closed ? null : snap.state;
   const ownerFrame = ownerStructure ? ownerStructureFrame(workspaceSnap, ownerSample) : null;
+  const regimeFrame = owner && ownerStructure ? verifiedMarketContext(workspaceSnap) : null;
   const needsOwnerEvidenceSignIn = ownerStructure && snap.authRequired;
   const ownerSetup = useTradeSetup(ownerFrame, workspaceSnap.verifiedBars.at(-1), ownerSample, needsOwnerEvidenceSignIn);
   const ownerPresentation = presentSetup(ownerSetup, ownerSample, workspaceSnap.verifiedBars.at(-2));
@@ -161,6 +163,7 @@ export function App({ owner = false, ownerStructure = false }: { owner?: boolean
         <a className="vela-link" href="https://github.com/LuxAlgo/Vela" target="_blank" rel="noreferrer">Vela</a>
         {owner && <OwnerDecisionStrip sample={ownerSample} setup={ownerPresentation} connection={connectionLabel}
           references={ownerExtraLevels} referencesAvailable={Boolean(ownerFrame) && ownerLevelsVisible}
+          regimeFrame={regimeFrame} gapFrame={regimeFrame && ownerFrame}
           onToggleReferences={() => setOwnerExtraLevels(value => !value)} />}
       </header>
       {deskRails && !owner && <LeftRail open={left && !focus} onToggle={() => setLeft((value) => !value)} frame={admitted} drawingsOn={overlays.drawings} annotationReady={chartEvidence.ready && chartEvidence.frame === admitted} />}
