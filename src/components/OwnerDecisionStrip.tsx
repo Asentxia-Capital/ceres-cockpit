@@ -1,9 +1,11 @@
 import { useEffect, useId, useState } from 'react';
+import type { SpxStateFrame } from '../bridge/types';
 import type { Sample } from '../marketDesk/protocol';
 import { clockLabel, deadlineDate, sessionClock, timeUntil } from '../marketDesk/sessionClock';
 import { OWNER_QUOTE_FRESH_MS } from '../marketDesk/tradeSetup';
 import type { SetupLevel, SetupPresentation } from '../marketDesk/setupPresentation';
 import { OWNER_STATE } from '../marketDesk/watchlist';
+import { OwnerMarketContext } from './OwnerMarketContext';
 
 function SetupLevels({ levels, barEnd }: { levels: SetupLevel[]; barEnd?: string }) {
   const id = useId();
@@ -37,13 +39,15 @@ function SetupLevels({ levels, barEnd }: { levels: SetupLevel[]; barEnd?: string
   </div>;
 }
 
-export function OwnerDecisionStrip({ sample, setup, connection, references, referencesAvailable, onToggleReferences }: {
+export function OwnerDecisionStrip({ sample, setup, connection, references, referencesAvailable, onToggleReferences, regimeFrame, gapFrame }: {
   sample?: Sample;
   setup: SetupPresentation;
   connection: string;
   references: boolean;
   referencesAvailable: boolean;
   onToggleReferences: () => void;
+  regimeFrame: SpxStateFrame | null;
+  gapFrame: SpxStateFrame | null;
 }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -97,6 +101,7 @@ export function OwnerDecisionStrip({ sample, setup, connection, references, refe
           {quote?.priceBasis === 'quote' && <span>Chart price uses a quote preview.</span>}
         </div>
       </details>
+      <OwnerMarketContext frame={regimeFrame} gapFrame={gapFrame} now={now} />
     </div>
   </section>;
 }

@@ -89,6 +89,22 @@ export interface CommittedDeskStructure {
   prior_day: { session_date: string; open: string; high: string; low: string; close: string } | null;
   daily_sma5: string | null;
   rsi14: string | null;
+  opening_gap?: DeskFreshValue | null;
+}
+
+export interface DeskFreshValue {
+  schema_version: '1.0.0';
+  value: string;
+  fresh_until_utc: string;
+}
+
+export interface DeskVolatility {
+  schema_version: '1.0.0';
+  evidence_cutoff_utc: string;
+  records_sha256: string;
+  sources: string[];
+  vix1d_vix: DeskFreshValue | null;
+  vix9d_vix: DeskFreshValue | null;
 }
 
 export interface SpxLevels {
@@ -148,6 +164,7 @@ export interface SpxStateFrame {
   price_origin: PriceOrigin;
   levels: SpxLevels;
   market_state: MarketState | null;
+  desk_volatility?: DeskVolatility | null;
   breakout_state: 0 | 1 | 2 | 3 | null;
   flow: FlowFeatures | null;
   novelty: NoveltyDecision;

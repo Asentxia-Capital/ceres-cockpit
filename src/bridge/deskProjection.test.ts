@@ -16,6 +16,15 @@ describe('committed desk projection transport boundary', () => {
     expect(validDeskProjection({ levels: {} }, asOf)).toBe(true);
   });
 
+  it('requires bounded exact signed gap values and positive volatility ratios', () => {
+    const value = { schema_version: '1.0.0', value: '-0.350000', fresh_until_utc: asOf };
+    const good = { schema_version: '1.0.0', evidence_cutoff_utc: asOf, records_sha256: 'a'.repeat(64), sources: ['moomoo'],
+      vix1d_vix: { ...value, value: '0.7' }, vix9d_vix: null };
+    expect(validDeskProjection({ desk_volatility: good, levels: { desk: { ...desk, opening_gap: value } } }, asOf)).toBe(true);
+    expect(validDeskProjection({ desk_volatility: { ...good, vix1d_vix: value } }, asOf)).toBe(false);
+    expect(validDeskProjection({ levels: { desk: { ...desk, opening_gap: { ...value, fresh_until_utc: '9223372036854775808' } } } }, asOf)).toBe(false);
+  });
+
   it.each([
     { ...desk, bar_end_utc: null },
     { ...desk, bar_end_utc: '1805122800000000001' },
