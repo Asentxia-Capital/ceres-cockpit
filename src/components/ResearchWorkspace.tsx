@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import type { BridgeSnapshot } from '../bridge/useBridge';
 import { nsLabel, reviewWindow, workspaceEvidence } from '../workspaces/model';
 import { WorkspaceEvidence } from './WorkspaceEvidence';
-export function ResearchWorkspace({ snap, demo, onOpenDesk }: { snap: BridgeSnapshot; demo: boolean; onOpenDesk: () => void }) {
-  const { frame, bars, scope } = workspaceEvidence(snap, demo);
+export function ResearchWorkspace({ snap, demo, onOpenDesk, owner = false }: { snap: BridgeSnapshot; demo: boolean; onOpenDesk: () => void; owner?: boolean }) {
+  const { frame, bars, scope } = workspaceEvidence(snap, demo || owner);
   const [review, setReview] = useState({ bars, scope, cursor: 0, playing: false });
   const [speed, setSpeed] = useState(1);
   const bound = review.bars === bars && review.scope === scope;
@@ -24,8 +24,8 @@ export function ResearchWorkspace({ snap, demo, onOpenDesk }: { snap: BridgeSnap
     return () => clearInterval(timer);
   }, [playing,bars,scope,speed]);
   const seek = (value: number) => { if (ready && Number.isInteger(value) && value>=0 && value<bars.length) setReview({bars,scope,cursor:value,playing:false}); };
-  return <section className="secondary-workspace research-workspace" aria-labelledby="research-title"><header className="workspace-heading"><div><p className="eyebrow">EVIDENCE BEFORE RESULTS</p><h1 id="research-title">Research workbench</h1><p className="hint">Review currently admitted completed bars. This is not a strategy backtest or a historical signals engine.</p></div><button type="button" disabled={!frame} onClick={onOpenDesk}>Open SPX on desk</button></header>
-    <WorkspaceEvidence snap={snap} frame={frame} />
+  return <section className="secondary-workspace research-workspace" aria-labelledby="research-title"><header className="workspace-heading"><div><p className="eyebrow">EVIDENCE BEFORE RESULTS</p><h1 id="research-title">Research workbench</h1><p className="hint">{owner ? 'Moomoo candles are available for chart display. Research replay requires verified, completed bars with receipt provenance.' : 'Review currently admitted completed bars. This is not a strategy backtest or a historical signals engine.'}</p></div><button type="button" disabled={!owner && !frame} onClick={onOpenDesk}>{owner ? 'Return to Desk' : 'Open SPX on desk'}</button></header>
+    {!owner && <WorkspaceEvidence snap={snap} frame={frame} />}
     <div className="research-boundary"><strong>Bar review · SPX / 5m</strong><p>Only bar values through the cursor are revealed. Current price and structure are not projected backward. Receipt availability can be later than the bar timestamp; this is not an as-known-at-the-time simulation.</p></div>
     <section className="review-panel" aria-label="Admitted history review"><div className="review-controls"><button type="button" disabled={!ready||cursor===0} onClick={()=>seek(0)}>First bar</button><button type="button" disabled={!ready||cursor===0} onClick={()=>seek(cursor-1)}>Previous bar</button><button type="button" disabled={!ready||bars.length<2} aria-pressed={playing} onClick={()=>setReview({bars,scope,cursor:cursor===bars.length-1?0:cursor,playing:!playing})}>{playing?'Pause review':'Play review'}</button><button type="button" disabled={!ready||cursor>=bars.length-1} onClick={()=>seek(cursor+1)}>Next bar</button><button type="button" disabled={!ready||cursor>=bars.length-1} onClick={()=>seek(bars.length-1)}>Last bar</button><label>Review speed<select value={speed} disabled={!ready} onChange={event=>{ const next=Number(event.target.value);if([1,2,4].includes(next))setSpeed(next); }}><option value="1">1 bar / second</option><option value="2">2 bars / second</option><option value="4">4 bars / second</option></select></label></div>
     <label className="cursor-label">Review cursor <span className="num">{ready?`Bar ${cursor+1} of ${bars.length}`:'No admitted history'}</span><input type="range" min="0" max={Math.max(0,bars.length-1)} value={cursor} disabled={!ready} aria-label="Historical bar cursor" aria-valuetext={selected?`Bar ${cursor+1}: ${nsLabel(selected.end_time_utc)}`:'Unavailable'} onChange={event=>seek(Number(event.target.value))} /></label>

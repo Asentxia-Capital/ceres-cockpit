@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
 import { RailDivider, clampRail } from './components/RailDivider';
 import { bridgeSession, useBridge } from './bridge/useBridge';
 import { DemoStage, DemoStrips } from './components/DemoStage';
 import { LeftRail } from './components/LeftRail';
+import { OwnerDeskContext } from './components/OwnerDeskContext';
 import { LiveChart } from './components/LiveChart';
 import { RightRail } from './components/RightRail';
 import { ScannerWorkspace } from './components/ScannerWorkspace';
@@ -12,6 +13,10 @@ import { useWorkspaceSnapshot } from './workspaces/useWorkspaceSnapshot';
 import { workspaceRoute, workspaceUrl, type Workspace } from './workspaces/model';
 import { OVERLAYS_ON, type OverlayToggles } from './chart/levels';
 import type { SpxStateFrame } from './bridge/types';
+import type { Sample } from './marketDesk/protocol';
+import { ownerStructureFrame } from './marketDesk/structureEvidence';
+
+const OwnerDesk = lazy(() => import('./components/MarketDesk').then(module => ({ default: module.MarketDesk })));
 
 const TOGGLE_KEYS: { key: keyof OverlayToggles; label: string }[] = [
   { key: 'swings', label: 'S/R & Swings' },
@@ -21,7 +26,7 @@ const TOGGLE_KEYS: { key: keyof OverlayToggles; label: string }[] = [
   { key: 'drawings', label: 'AI Drawings' },
 ];
 
-export function App() {
+export function App({ owner = false, ownerStructure = false }: { owner?: boolean; ownerStructure?: boolean }) {
   const snap = useBridge();
   const workspaceSnap = useWorkspaceSnapshot(snap);
   const [chartEvidence, setChartEvidence] = useState<{ frame: SpxStateFrame | null; ready: boolean }>({ frame: null, ready: false });
@@ -38,23 +43,28 @@ export function App() {
   useLayoutEffect(() => { window.dispatchEvent(new Event('ceres:layout-change')); }, [widths, left, right, focus]);
   const [route] = useState(() => workspaceRoute(window.location.search));
   const [workspace, setWorkspace] = useState<Workspace>(route.workspace);
+  const [ownerSample, setOwnerSample] = useState<Sample>();
+  const [ownerLevelsVisible, setOwnerLevelsVisible] = useState(true);
   const navigate = (next: Workspace) => { setWorkspace(next); history.replaceState(null, '', workspaceUrl(next, route.secondary)); };
   useLayoutEffect(() => { const stage = document.getElementById('desk-chart'); if (stage) stage.scrollTop = 0; }, [workspace]);
   const deskRails = workspace === 'Desk';
   const [overlays, setOverlays] = useState<OverlayToggles>(OVERLAYS_ON);
-  const demo = forceDemo || snap.pill === 'Bridge Offline';
-  const admitted = demo ? null : snap.gate.closed ? null : snap.state;
+  const demo = !owner && (forceDemo || snap.pill === 'Bridge Offline');
+  const admitted = owner || demo || snap.gate.closed ? null : snap.state;
+  const ownerFrame = ownerStructure ? ownerStructureFrame(workspaceSnap, ownerSample) : null;
   const chartInstanceKey = `${snap.chartPurgeSeq}:${snap.epoch ?? 'none'}:${snap.isSynthetic ? 'syn' : 'live'}`;
 
   useEffect(() => {
+    if (owner && !ownerStructure) return;
     const session = bridgeSession();
     session.start();
     return () => session.stop();
-  }, []);
+  }, [owner, ownerStructure]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { setFocus(false); return; }
+      if (owner) return;
       if (event.key !== 'h' && event.key !== 'H') return;
       const target = event.target;
       if (target instanceof HTMLElement) {
@@ -70,13 +80,14 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [owner]);
 
   return (
-    <div style={{ '--left-width': `${widths.left}px`, '--right-width': `${widths.right}px` } as CSSProperties} className={`live-desk ${focus ? 'focus-mode' : ''} ${deskRails && left && !focus ? '' : 'left-shut'} ${deskRails && right && !focus ? '' : 'right-shut'} ${deskRails ? '' : 'secondary-active'} ${strips ? 'show-strips' : ''}`}>
+    <div style={{ '--left-width': `${widths.left}px`, '--right-width': `${widths.right}px` } as CSSProperties} className={`live-desk ${owner ? 'owner-shell' : ''} ${focus ? 'focus-mode' : ''} ${deskRails && left && !focus ? '' : 'left-shut'} ${deskRails && right && !focus ? '' : 'right-shut'} ${deskRails ? '' : 'secondary-active'} ${strips ? 'show-strips' : ''}`}>
       <header className="live-top">
         <div className="brand"><i className="mark" /><strong>CERES</strong><span>× Vela</span></div>
         <nav className="workspace-nav" aria-label="Workspace">{(['Desk', 'Scanner', 'Research'] as const).map(item => <button key={item} type="button" aria-current={workspace === item ? 'page' : undefined} onClick={() => navigate(item)}>{item}</button>)}</nav>
+        {owner ? <span className="chip owner-source">MOOMOO DESKTOP · OWNER MODE</span> : <>
         <span className={`pill conn ${snap.pill === 'Live Bridge' ? 'on' : ''}`}>{snap.pill === 'Live Bridge' ? 'Bridge connected' : snap.pill}</span>
         <span className="chip">Sentinel {snap.health?.sentinel ?? '—'}</span>
         {snap.revision != null && <span className="chip num">rev {snap.revision}</span>}
@@ -85,15 +96,28 @@ export function App() {
           Offline / Demo Preview
         </button>
         <a className="secondary-link" href="/market-desk">Market Desk demo</a>
+        </>}
         <a className="secondary-link" href={workspaceUrl(workspace === 'Research' ? 'Research' : 'Scanner', true)} target="_blank" rel="noopener noreferrer">Open secondary window</a>
         {route.secondary && <span className="chip">Independent window</span>}
-        <button type="button" className={strips ? 'pill on' : 'pill'} onClick={() => setStrips((value) => !value)}>Strips</button>
+        {!owner && <button type="button" className={strips ? 'pill on' : 'pill'} onClick={() => setStrips((value) => !value)}>Strips</button>}
+        {owner && deskRails && <button type="button" className="owner-context-toggle" aria-expanded={right && !focus} aria-controls="owner-context" onClick={() => {
+          if (focus) { setFocus(false); setRight(true); }
+          else setRight(value => !value);
+        }}>Context</button>}
         <button type="button" className="pill" onClick={() => { setWidths({ left: 256, right: 312 }); setLeft(true); setRight(true); setFocus(false); }}>Reset layout</button>
         <a className="vela-link" href="https://github.com/LuxAlgo/Vela" target="_blank" rel="noreferrer">Vela</a>
       </header>
-      {deskRails && <LeftRail open={left && !focus} onToggle={() => setLeft((value) => !value)} frame={admitted} drawingsOn={overlays.drawings} annotationReady={chartEvidence.ready && chartEvidence.frame === admitted} />}
-      {deskRails && left && !focus && <RailDivider side="left" value={widths.left} onChange={value => setWidths(v => ({ ...v, left: value }))} />}
+      {deskRails && !owner && <LeftRail open={left && !focus} onToggle={() => setLeft((value) => !value)} frame={admitted} drawingsOn={overlays.drawings} annotationReady={chartEvidence.ready && chartEvidence.frame === admitted} />}
+      {deskRails && !owner && left && !focus && <RailDivider side="left" value={widths.left} onChange={value => setWidths(v => ({ ...v, left: value }))} />}
       <main id="desk-chart" className="live-stage">
+        {owner ? (
+          <Suspense fallback={<p role="status">Loading {workspace}…</p>}>
+            {workspace === 'Desk' ? <div className="chart-frame">
+              <OwnerDesk owner embedded onSample={setOwnerSample} onFocus={() => setFocus(value => !value)} focus={focus} structureFrame={ownerFrame} structureVisible={ownerLevelsVisible} />
+            </div> : workspace === 'Scanner' ? <ScannerWorkspace snap={workspaceSnap} demo={false} onOpenDesk={() => navigate('Desk')} onResearch={() => navigate('Research')} />
+              : <ResearchWorkspace snap={workspaceSnap} demo={false} owner onOpenDesk={() => navigate('Desk')} />}
+          </Suspense>
+        ) : <>
         {demo && <p className="demo-badge">DEMO DATA — NOT LIVE</p>}
         {!demo && snap.authRequired && (
           <p className="auth-banner" role="alert">
@@ -140,10 +164,15 @@ export function App() {
             {demo ? <DemoStrips /> : <LiveStrip frame={admitted} />}
           </div>
         )}
+        </>}
       </main>
       {deskRails && right && !focus && <RailDivider side="right" value={widths.right} onChange={value => setWidths(v => ({ ...v, right: value }))} />}
-      {deskRails && <RightRail open={right && !focus} onToggle={() => setRight((value) => !value)} snap={snap} demo={demo} />}
-      <footer className="desk-footer"><span>{deskRails ? (demo || snap.isSynthetic ? 'Offline synthetic' : admitted ? 'Admitted bridge view' : 'Market data withheld') : <WorkspaceDataStatus snap={workspaceSnap} demo={demo} />} · Advisory only · Execution disabled</span><span>Chart timezone: America/New_York · H overlays · Esc exits focus</span></footer>
+      {deskRails && (owner
+        ? <OwnerDeskContext open={right && !focus} sample={ownerSample} frame={ownerFrame}
+            needsSignIn={ownerStructure && snap.authRequired} levelsVisible={ownerLevelsVisible}
+            onToggleLevels={() => setOwnerLevelsVisible(value => !value)} />
+        : <RightRail open={right && !focus} onToggle={() => setRight((value) => !value)} snap={snap} demo={demo} />)}
+      <footer className="desk-footer"><span>{owner ? 'Private Moomoo display' : deskRails ? (demo || snap.isSynthetic ? 'Offline synthetic' : admitted ? 'Admitted bridge view' : 'Market data withheld') : <WorkspaceDataStatus snap={workspaceSnap} demo={demo} />} · Advisory only · Execution disabled</span><span>Chart timezone: America/New_York{owner ? '' : ' · H overlays'} · Esc exits focus</span></footer>
     </div>
   );
 }

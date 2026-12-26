@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createMarketProvider } from './provider';
 import { decodeCatalog, decodeSeries, MarketAccessError } from './protocol';
+import { ownerStudyUnavailable } from './nativeStudies';
+import { ownerDrawingCatalog } from './nativeDrawings';
 
 const BASE = 1795801200000;
 const shared = { source: 'synthetic', session: 'RTH', adjustment: 'unadjusted', as_of_ms: BASE + 90000 };
@@ -113,5 +115,93 @@ describe('Vela provider selection fence', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(failure.mock.calls[0]?.[0]).toBeInstanceOf(MarketAccessError);
     expect(feed.summary(selection)).toBeUndefined();
+  });
+});
+
+const ownerCatalog = decodeCatalog({ ...catalogWire, source: 'moomoo-desktop' }, true);
+function ownerData(ticker: string, price: number) {
+  return {
+    source: 'moomoo-desktop', session: 'regular', adjustment: 'unadjusted', state: 'closed',
+    as_of_ms: BASE + 90000, price, price_basis: 'bar', previous_close: price - 2,
+    quote_ms: null, ticker, interval: '5m',
+    bars: [{ trading_date: '2026-11-27', time_ms: BASE, open: price, high: price + 1, low: price - 1, close: price }],
+  };
+}
+
+describe('owner chart and comparison requests', () => {
+  it('loads two symbols concurrently and keeps a second consumer alive when the first cancels', async () => {
+    let resolveSpy!: (response: Response) => void;
+    const fetcher = vi.fn<typeof fetch>()
+      .mockImplementationOnce(() => new Promise(resolve => { resolveSpy = resolve; }))
+      .mockResolvedValueOnce(reply(ownerData('SPX', 4920)));
+    const feed = createMarketProvider(ownerCatalog, () => ({ ticker: 'SPX', timeframe: '5' }), vi.fn(), fetcher);
+    const firstCell = new AbortController();
+    const cancelled = feed.provider.getBarsProgressive!('SPY', '5', {}, vi.fn(), { signal: firstCell.signal });
+    const comparison = feed.provider.getBars('ceres:SPY', '5', {});
+    await expect(feed.provider.getBars('SPX', '5', {})).resolves.toMatchObject([{ close: 4920 }]);
+    firstCell.abort();
+    expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+    resolveSpy(reply(ownerData('SPY', 488)));
+    await expect(cancelled).resolves.toEqual([]);
+    await expect(comparison).resolves.toMatchObject([{ close: 488 }]);
+    expect(feed.summary({ ticker: 'SPX', timeframe: '5' })?.price).toBe(4920);
+    expect((await feed.provider.getSymbolInfo!('SPX'))?.session).toBeUndefined();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    feed.close();
+  });
+
+  it('clears every owner series on a refused data session', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(reply(ownerData('SPY', 488)))
+      .mockResolvedValueOnce(reply({}, 403));
+    const failure = vi.fn();
+    const selection = { ticker: 'SPY', timeframe: '5' };
+    const feed = createMarketProvider(ownerCatalog, () => selection, failure, fetcher);
+    await expect(feed.provider.getBars('SPY', '5', {})).resolves.toMatchObject([{ close: 488 }]);
+    await expect(feed.provider.getBars('SPX', '5', {})).resolves.toEqual([]);
+    expect(feed.summary(selection)).toBeUndefined();
+    expect(failure.mock.calls[0]?.[0]).toBeInstanceOf(MarketAccessError);
+    await expect(feed.provider.getBars('SPY', '5', {})).resolves.toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('updates both split charts but sends the summary only for the selected chart', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(reply(ownerData('SPX', 4920)))
+        .mockResolvedValueOnce(reply(ownerData('SPY', 488)));
+      const summary = vi.fn();
+      const feed = createMarketProvider(ownerCatalog, () => ({ ticker: 'SPY', timeframe: '5' }), vi.fn(), fetcher, summary);
+      const spx = vi.fn(), spy = vi.fn();
+      const stopSpx = feed.provider.subscribe!('SPX', '5', spx);
+      const stopSpy = feed.provider.subscribe!('SPY', '5', spy);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(spx).toHaveBeenCalledWith(expect.objectContaining({ close: 4920 }));
+      expect(spy).toHaveBeenCalledWith(expect.objectContaining({ close: 488 }));
+      expect(summary).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ticker: 'SPY' }));
+      stopSpx();
+      stopSpy();
+      feed.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('owner indicator data requirements', () => {
+  it('blocks missing inputs even if Vela offers the study', () => {
+    expect(ownerStudyUnavailable('rsi', true)).toBeNull();
+    expect(ownerStudyUnavailable('macd', false)).toContain('Unavailable');
+    expect(ownerStudyUnavailable('volume', true)).toContain('volume');
+    expect(ownerStudyUnavailable('moving-average', true)).toContain('volume');
+    expect(ownerStudyUnavailable('new-study', true)).toContain('unverified');
+  });
+
+  it('keeps native manual drawings and withholds volume and structure overlays', () => {
+    const drawings = ownerDrawingCatalog();
+    expect(drawings.find(tool => tool.type === 'fibretracement')?.blockedReason).toBeUndefined();
+    expect(drawings.find(tool => tool.type === 'anchoredvwap')?.blockedReason).toContain('volume');
+    expect(drawings.find(tool => tool.type === 'orderblock')?.blockedReason).toContain('Structural');
   });
 });

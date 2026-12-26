@@ -15,6 +15,8 @@
   },
   "dependencies": {
     "@luxalgo/vela": "0.11.2",
+    "@luxalgo/vela-pinets": "0.3.8",
+    "pinets": "0.13.1",
     "react": "19.1.0",
     "react-dom": "19.1.0"
   },
