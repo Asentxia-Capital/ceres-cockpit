@@ -22,6 +22,7 @@ export interface LevelLine {
   price: string;
   label: string;
   color: string;
+  solid?: boolean;
 }
 
 /** Prices copied off the frame. A toggle that is off contributes no line. */

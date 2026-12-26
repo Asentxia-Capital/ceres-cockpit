@@ -148,7 +148,7 @@ export function StructureContext({ frame }: { frame: BridgeSnapshot['state'] }) 
   const levels = nearestLevels(frame);
   if (!frame) return <p className="hint">Structure withheld until current evidence is admitted.</p>;
   return <div className="structure-context">
-    <div className="structure-state"><span className="hint">Completed 5m bars</span><strong>{structureLabel(frame.breakout_state)}</strong><span className="hint">Close buffer 0.1 ATR(14) · reclaim window 3 bars</span></div>
+    {(frame.breakout_state != null || !frame.levels.desk) && <div className="structure-state"><span className="hint">Completed 5m bars</span><strong>{structureLabel(frame.breakout_state)}</strong><span className="hint">Close buffer 0.1 ATR(14) · reclaim window 3 bars</span></div>}
     <p className="hint">Nearest three on each side · ordering is not probability</p>
     <ol className="structural-levels" aria-label="Nearest confirmed levels">{levels.visible.map(level => <li key={level.distance}>
       <div><span className="level-side">{level.side}</span><strong className="num">{level.price}</strong><span className="num hint">{level.distance} pt</span></div>
@@ -164,12 +164,13 @@ export function StructureContext({ frame }: { frame: BridgeSnapshot['state'] }) 
 export function LevelList({ frame }: { frame: BridgeSnapshot['state'] }) {
   if (!frame) return <p className="hint">No admitted SPX levels.</p>;
   const levels = frame.levels;
+  const prior = levels.desk ? levels.desk.prior_day : levels.prior_day;
   return (
     <details className="structure-details"><summary>Session references & pivot evidence</summary><dl className="readout">
       <div><dt>ORB</dt><dd className="num">{levels.orb_low ?? '—'} – {levels.orb_high ?? '—'}</dd></div>
       <div><dt>Width</dt><dd className="num">{levels.orb_width ?? '—'}</dd></div>
       <div><dt>Noise</dt><dd className="num">{levels.noise_lower ?? '—'} – {levels.noise_upper ?? '—'}</dd></div>
-      <div><dt>Prior OHLC</dt><dd className="num">{levels.prior_day ? `${levels.prior_day.open} / ${levels.prior_day.high} / ${levels.prior_day.low} / ${levels.prior_day.close}` : '—'}</dd></div>
+      <div><dt>Prior OHLC</dt><dd className="num">{prior ? `${prior.open} / ${prior.high} / ${prior.low} / ${prior.close}` : '—'}</dd></div>
       {groupConfirmedSwings(levels.swings).map((group) => (
         <div key={JSON.stringify([group.side, group.value])} className="swing-group">
           <dt>Confirmed {group.side}</dt>

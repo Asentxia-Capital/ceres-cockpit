@@ -1,4 +1,4 @@
-import type { SpxStateFrame } from '../bridge/types';
+import type { LevelLifecycle, SpxStateFrame } from '../bridge/types';
 import type { OhlcvBarV2 } from '../bridge/v2';
 import { nearestLevels, pointDistance, type StructuralLevel } from '../chart/structure';
 import type { Sample } from './protocol';
@@ -10,17 +10,32 @@ type Scenario = {
   side: Side;
   edge: string;
   beyondEdge: boolean;
+  state: LevelLifecycle | null;
   targets: readonly StructuralLevel[];
 };
 
 const NS_PER_MS = 1_000_000n;
 const FIVE_MINUTES_NS = 300_000_000_000n;
 // Keep this watch lifetime at or inside OwnerMarket's quote freshness limit.
-const OWNER_QUOTE_FRESH_MS = 20_000;
+export const OWNER_QUOTE_FRESH_MS = 20_000;
 
 export type TradeSetup =
   | { kind: 'withheld'; reason: string }
-  | { kind: 'watch'; direction: Direction; basis: Basis; close: string; barEnd: string; expiresAtMs: number; scenarios: readonly Scenario[] };
+  | { kind: 'watch'; direction: Direction; basis: Basis; minutes?: 30 | 60; close: string; barEnd: string; expiresAtMs: number; scenarios: readonly Scenario[] };
+
+export function setupStatus(setup: TradeSetup) {
+  if (setup.kind === 'withheld') return 'Withheld';
+  if (setup.scenarios.every(scenario => scenario.state === 'invalidated')) return 'Invalidated';
+  return setup.scenarios.some(scenario => scenario.state === 'retest-held' && scenario.beyondEdge)
+    ? 'Retest confirmed' : 'Wait for confirmation';
+}
+
+export function setupCondition(scenario: Scenario, minutes?: 30 | 60) {
+  if (scenario.state === 'invalidated') return 'Invalidated';
+  if (scenario.state === 'retest-held') return 'Held';
+  if (scenario.state === 'broken' || (!minutes && scenario.beyondEdge)) return 'Retest';
+  return 'Trigger';
+}
 
 const nyDay = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -98,7 +113,13 @@ export function tradeSetup(
     return withheld('Waiting for the latest completed 5m SPX bar to be verified.');
   }
 
-  const { orb_high: orbHigh, orb_low: orbLow } = frame.levels;
+  const desk = frame.levels.desk;
+  if (desk && (desk.bar_end_utc !== bar.end_time_utc || desk.session_date !== sample.date)) {
+    return withheld('Waiting for structure tied to the latest completed SPX bar.');
+  }
+  const range = desk?.or60 ?? desk?.or30;
+  const orbHigh = range?.high ?? frame.levels.orb_high;
+  const orbLow = range?.low ?? frame.levels.orb_low;
   const basis: Basis = orbHigh === null && orbLow === null ? 'confirmed swing' : 'opening range';
   const { high, low } = basis === 'confirmed swing'
     ? swingRange(frame.levels, start)
@@ -121,11 +142,13 @@ export function tradeSetup(
     const upward = side === 'upside';
     const edge = upward ? high : low;
     const beyondEdge = direction === side;
+    const state = (upward ? range?.high_state : range?.low_state) ?? null;
     const reference = beyondEdge ? bar.close : edge;
     const { all } = nearestLevels({ ...frame, levels }, reference);
     const targets = all.filter(level => level.side === (upward ? 'resistance' : 'support') && positive(level.price)).slice(0, 2);
-    return { side, edge, beyondEdge, targets };
+    return { side, edge, beyondEdge, state, targets };
   });
   const expiresAtMs = Math.min(quoteMs + OWNER_QUOTE_FRESH_MS, Number(nextClose / NS_PER_MS));
-  return { kind: 'watch', direction, basis, close: bar.close, barEnd: bar.end_time_utc, expiresAtMs, scenarios };
+  return { kind: 'watch', direction, basis, ...(range && { minutes: range.minutes }),
+    close: bar.close, barEnd: bar.end_time_utc, expiresAtMs, scenarios };
 }

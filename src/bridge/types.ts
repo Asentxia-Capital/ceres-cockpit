@@ -68,6 +68,29 @@ export interface SessionOHLC {
   previous_close: string;
 }
 
+export type LevelLifecycle = 'untested' | 'testing' | 'broken' | 'retest-held' | 'invalidated';
+
+export interface CommittedOpeningRange {
+  minutes: 30 | 60;
+  high: string;
+  low: string;
+  width_pct: string;
+  meets_min_width: boolean;
+  high_state: LevelLifecycle | null;
+  low_state: LevelLifecycle | null;
+}
+
+export interface CommittedDeskStructure {
+  schema_version: '1.0.0';
+  session_date: string;
+  bar_end_utc: string | null;
+  or30: CommittedOpeningRange | null;
+  or60: CommittedOpeningRange | null;
+  prior_day: { session_date: string; open: string; high: string; low: string; close: string } | null;
+  daily_sma5: string | null;
+  rsi14: string | null;
+}
+
 export interface SpxLevels {
   schema_version?: '1.0.0' | '2.0.0';
   swings: SwingPivot[];
@@ -77,6 +100,7 @@ export interface SpxLevels {
   noise_upper: string | null;
   noise_lower: string | null;
   prior_day: SessionOHLC | null;
+  desk?: CommittedDeskStructure | null;
 }
 
 export interface FeatureValue {

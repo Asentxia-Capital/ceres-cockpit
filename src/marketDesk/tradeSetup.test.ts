@@ -3,7 +3,7 @@ import { frame } from '../bridge/fixtures';
 import type { SpxStateFrame } from '../bridge/types';
 import type { OhlcvBarV2 } from '../bridge/v2';
 import type { Sample } from './protocol';
-import { tradeSetup as evaluateTradeSetup } from './tradeSetup';
+import { setupCondition, setupStatus, tradeSetup as evaluateTradeSetup } from './tradeSetup';
 
 const closeTime = Date.UTC(2026, 11, 24, 15, 15);
 const ns = (millis: number) => String(BigInt(millis) * 1_000_000n);
@@ -66,6 +66,25 @@ describe('Owner Trade Setup from completed structure', () => {
   it('works with the SPX-only structure frame even when optional market state is absent', () => {
     const { kind } = assess({ ...base, market_state: null }, { ...bar, close: '6003' }, sample);
     expect(kind).toBe('watch');
+  });
+
+  it.each([
+    ['testing', 'Trigger', 'Wait for confirmation'],
+    ['broken', 'Retest', 'Wait for confirmation'],
+    ['retest-held', 'Held', 'Retest confirmed'],
+    ['invalidated', 'Invalidated', 'Invalidated'],
+  ] as const)('requires committed lifecycle state %s for the exact next condition', (highState, condition, status) => {
+    const verified: SpxStateFrame = { ...base, levels: { ...base.levels, desk: {
+      schema_version: '1.0.0', session_date: sample.date, bar_end_utc: bar.end_time_utc,
+      or60: { minutes: 60, high: '6014', low: '6000', width_pct: '0.233333', meets_min_width: true,
+        high_state: highState, low_state: 'untested' },
+      or30: null, prior_day: null, daily_sma5: null, rsi14: null,
+    } } };
+    const result = assess(verified, { ...bar, close: '6015' }, sample);
+    expect(result.kind).toBe('watch');
+    if (result.kind !== 'watch') return;
+    expect(setupCondition(result.scenarios[0], result.minutes)).toBe(condition);
+    expect(setupStatus(result)).toBe(status);
   });
 
   it('falls back to a confirmed swing pair that was available before the completed bar', () => {

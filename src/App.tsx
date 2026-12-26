@@ -4,6 +4,7 @@ import { bridgeSession, useBridge } from './bridge/useBridge';
 import { DemoStage, DemoStrips } from './components/DemoStage';
 import { LeftRail } from './components/LeftRail';
 import { OwnerDeskContext } from './components/OwnerDeskContext';
+import { OwnerDecisionStrip } from './components/OwnerDecisionStrip';
 import { LiveChart } from './components/LiveChart';
 import { RightRail } from './components/RightRail';
 import { ScannerWorkspace } from './components/ScannerWorkspace';
@@ -17,6 +18,8 @@ import type { Sample } from './marketDesk/protocol';
 import { ownerStructureFrame } from './marketDesk/structureEvidence';
 import { OwnerScanner, type OwnerScannerProps } from './components/OwnerScanner';
 import { useMarketCatalog } from './marketDesk/useMarketCatalog';
+import { useTradeSetup } from './marketDesk/useTradeSetup';
+import { presentSetup } from './marketDesk/setupPresentation';
 import type { DeskIntent } from './marketDesk/comparison';
 
 const OwnerDesk = lazy(() => import('./components/MarketDesk').then(module => ({ default: module.MarketDesk })));
@@ -53,6 +56,7 @@ export function App({ owner = false, ownerStructure = false }: { owner?: boolean
   const toggleWatch = (ticker: string) => setWatch(current => current.includes(ticker)
     ? current.filter(value => value !== ticker) : [...current, ticker]);
   const [ownerLevelsVisible, setOwnerLevelsVisible] = useState(true);
+  const [ownerExtraLevels, setOwnerExtraLevels] = useState(false);
   const panelTriggers = useRef<Partial<Record<Workspace, HTMLButtonElement | null>>>({});
   const ownerPanel = owner && workspace !== 'Desk' ? workspace : null;
   const ownerDockOpen = owner && right && !focus;
@@ -87,6 +91,8 @@ export function App({ owner = false, ownerStructure = false }: { owner?: boolean
   const admitted = owner || demo || snap.gate.closed ? null : snap.state;
   const ownerFrame = ownerStructure ? ownerStructureFrame(workspaceSnap, ownerSample) : null;
   const needsOwnerEvidenceSignIn = ownerStructure && snap.authRequired;
+  const ownerSetup = useTradeSetup(ownerFrame, workspaceSnap.verifiedBars.at(-1), ownerSample, needsOwnerEvidenceSignIn);
+  const ownerPresentation = presentSetup(ownerSetup, ownerSample, workspaceSnap.verifiedBars.at(-2));
   const chartInstanceKey = `${snap.chartPurgeSeq}:${snap.epoch ?? 'none'}:${snap.isSynthetic ? 'syn' : 'live'}`;
 
   useEffect(() => {
@@ -134,9 +140,6 @@ export function App({ owner = false, ownerStructure = false }: { owner?: boolean
         </nav>
         {owner ? <>
           <span className="chip owner-source">MOOMOO DESKTOP · OWNER MODE</span>
-          <span role="status" className="owner-connection" data-connected={Boolean(ownerMarket.catalog)}>
-            {connectionLabel}
-          </span>
         </> : <>
         <span className={`pill conn ${snap.pill === 'Live Bridge' ? 'on' : ''}`}>{snap.pill === 'Live Bridge' ? 'Bridge connected' : snap.pill}</span>
         <span className="chip">Sentinel {snap.health?.sentinel ?? '—'}</span>
@@ -156,6 +159,9 @@ export function App({ owner = false, ownerStructure = false }: { owner?: boolean
         }}>Context</button>}
         <button type="button" className="pill" onClick={() => { setWidths({ left: 256, right: 312 }); setLeft(true); setRight(true); setFocus(false); }}>Reset layout</button>
         <a className="vela-link" href="https://github.com/LuxAlgo/Vela" target="_blank" rel="noreferrer">Vela</a>
+        {owner && <OwnerDecisionStrip sample={ownerSample} setup={ownerPresentation} connection={connectionLabel}
+          references={ownerExtraLevels} referencesAvailable={Boolean(ownerFrame) && ownerLevelsVisible}
+          onToggleReferences={() => setOwnerExtraLevels(value => !value)} />}
       </header>
       {deskRails && !owner && <LeftRail open={left && !focus} onToggle={() => setLeft((value) => !value)} frame={admitted} drawingsOn={overlays.drawings} annotationReady={chartEvidence.ready && chartEvidence.frame === admitted} />}
       {deskRails && !owner && left && !focus && <RailDivider side="left" value={widths.left} onChange={value => setWidths(v => ({ ...v, left: value }))} />}
@@ -163,7 +169,8 @@ export function App({ owner = false, ownerStructure = false }: { owner?: boolean
         {owner ? (
           <Suspense fallback={<p role="status">Loading Desk…</p>}>
             <div className="chart-frame">
-              <OwnerDesk owner embedded market={ownerMarket} intent={intent} onSample={setOwnerSample} onFocus={() => setFocus(value => !value)} focus={focus} structureFrame={ownerFrame} structureVisible={ownerLevelsVisible} />
+              <OwnerDesk owner embedded market={ownerMarket} intent={intent} onSample={setOwnerSample} onFocus={() => setFocus(value => !value)} focus={focus}
+                structureFrame={ownerFrame} structureSetup={ownerPresentation} structureVisible={ownerLevelsVisible} extraLevels={ownerExtraLevels} />
             </div>
           </Suspense>
         ) : <>
@@ -218,7 +225,7 @@ export function App({ owner = false, ownerStructure = false }: { owner?: boolean
       {deskRails && right && !focus && <RailDivider side="right" value={widths.right} onChange={value => setWidths(v => ({ ...v, right: value }))} />}
       {deskRails && (owner
         ? <OwnerDeskContext open={ownerDockOpen} sample={ownerSample} frame={ownerFrame}
-            setupBar={workspaceSnap.verifiedBars.at(-1)}
+            setup={ownerSetup}
             needsSignIn={needsOwnerEvidenceSignIn} levelsVisible={ownerLevelsVisible}
             onToggleLevels={() => setOwnerLevelsVisible(value => !value)}
             watchlist={ownerWatchlist}
