@@ -7,6 +7,7 @@ export const VELA_INTERVAL: Record<Interval, string> = {
 };
 export const MARKET_URL = '/v2/preview/market';
 export const OWNER_URL = '/v2/owner';
+export const OWNER_HISTORY_LIMIT = 300;
 export const SESSION_ZONE = 'America/New_York';
 
 export interface Instrument {
@@ -163,7 +164,7 @@ export function decodeOwnerSeries(input: unknown, ticker: string, interval: Inte
       || (state !== 'closed' && state !== 'live' && state !== 'awaiting' && state !== 'delayed' && state !== 'unavailable')
       || (data.session !== 'regular' && data.session !== 'pre-market' && data.session !== 'after-hours')
       || (data.price_basis !== 'quote' && data.price_basis !== 'bar')
-      || !Array.isArray(data.bars) || data.bars.length < 1 || data.bars.length > 300) return invalid();
+      || !Array.isArray(data.bars) || data.bars.length < 1 || data.bars.length > OWNER_HISTORY_LIMIT) return invalid();
 
   let previous = 0;
   let date = '';

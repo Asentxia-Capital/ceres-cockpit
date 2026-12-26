@@ -3,6 +3,7 @@ import { VelaWorkspace, memoryStorageAdapter } from '@luxalgo/vela/workspace';
 import type { Vela } from '@luxalgo/vela';
 import { OwnerChartTools } from './OwnerChartTools';
 import { OwnerStructureOverlay } from './OwnerStructureOverlay';
+import type { SetupPresentation } from '../marketDesk/setupPresentation';
 import type { SpxStateFrame } from '../bridge/types';
 import { installOwnerStudies } from '../marketDesk/nativeStudies';
 import { ownerDrawingCatalog } from '../marketDesk/nativeDrawings';
@@ -24,11 +25,13 @@ const DISPLAY_TIME = new Intl.DateTimeFormat('en-US', {
 });
 const DISPLAY_PRICE = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function MarketChart({ catalog, failure, onSample, onFocus, focus, structureFrame, structureVisible = true, intent }: {
+function MarketChart({ catalog, failure, onSample, onFocus, focus, structureFrame, structureSetup, structureVisible = true, extraLevels = false, intent }: {
   catalog: Catalog; failure: (error: unknown) => void;
   onSample?: (sample: Sample | undefined) => void; onFocus?: () => void; focus?: boolean;
   structureFrame?: SpxStateFrame | null;
+  structureSetup?: SetupPresentation;
   structureVisible?: boolean;
+  extraLevels?: boolean;
   intent?: DeskIntent;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -185,24 +188,26 @@ function MarketChart({ catalog, failure, onSample, onFocus, focus, structureFram
         </button>)}
       </div>}
       {catalog.mode === 'owner' && chart && sample?.ticker === 'SPX' && sample.interval === '5m' &&
-        <OwnerStructureOverlay key={chart.id} chart={chart.instance} frame={structureFrame ?? null} enabled={structureVisible} />}
+        <OwnerStructureOverlay key={chart.id} chart={chart.instance} frame={structureFrame ?? null} setup={structureSetup} enabled={structureVisible} extraLevels={extraLevels} />}
       <div ref={container} className="market-desk__chart" aria-label="Market Desk candlestick chart" />
     </>
   );
 }
 
-export function MarketDesk({ owner = false, embedded = false, onSample, onFocus, focus, structureFrame, structureVisible = true, market, intent }: {
+export function MarketDesk({ owner = false, embedded = false, onSample, onFocus, focus, structureFrame, structureSetup, structureVisible = true, extraLevels, market, intent }: {
   owner?: boolean; embedded?: boolean;
   onSample?: (sample: Sample | undefined) => void; onFocus?: () => void; focus?: boolean;
   structureFrame?: SpxStateFrame | null;
+  structureSetup?: SetupPresentation;
   structureVisible?: boolean;
+  extraLevels?: boolean;
   market?: MarketCatalogState;
   intent?: DeskIntent;
 }) {
   const local = useMarketCatalog(owner, !market);
   const { catalog, connection, failure } = market ?? local;
   const stage = <section className={`market-desk__stage${embedded ? ' market-desk__stage--embedded' : ''}${owner ? ' market-desk__stage--owner' : ''}`} aria-label="Market chart">
-    {catalog ? <MarketChart key={JSON.stringify(catalog)} {...{ catalog, failure, onSample, onFocus, focus, structureFrame, structureVisible, intent }} /> : (
+    {catalog ? <MarketChart key={JSON.stringify(catalog)} {...{ catalog, failure, onSample, onFocus, focus, structureFrame, structureSetup, structureVisible, extraLevels, intent }} /> : (
       <div className="market-desk__empty" role="status">
         {owner ? (connection === 'loading' ? 'Connecting to the local owner app…' : 'Local owner app disconnected. Retrying…')
           : connection === 'auth-required' ? 'Open the private login link printed by the Market Desk demo.'

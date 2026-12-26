@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { frame, health } from '../bridge/fixtures';
 import type { BridgeSnapshot } from '../bridge/useBridge';
 import type { OhlcvBarV2 } from '../bridge/v2';
-import type { Sample } from './protocol';
+import { OWNER_HISTORY_LIMIT, type Sample } from './protocol';
 import { ownerStructureFrame } from './structureEvidence';
 import { tradeSetup } from './tradeSetup';
 
@@ -45,6 +45,24 @@ describe('owner structure chart boundary', () => {
     expect(ownerStructureFrame(snap, { ...sample, ticker: 'SPY' })).toBeNull();
     expect(ownerStructureFrame(snap, { ...sample, interval: '1m' })).toBeNull();
     expect(ownerStructureFrame(snap, { ...sample, owner: { ...sample.owner!, asOfMs: start + 299999 } })).toBeNull();
+  });
+
+  it('allows prior history outside a full chart window and rejects gaps or corrections inside it', () => {
+    const earlier = start - 7 * 86400000;
+    const row = sample.bars[0];
+    const visible = Array.from({ length: OWNER_HISTORY_LIMIT }, (_, index) => ({
+      ...row, time: start - (OWNER_HISTORY_LIMIT - index - 1) * 300000,
+    }));
+    const prior = { ...bar, start_time_utc: ns(earlier), end_time_utc: ns(earlier + 300000) };
+    const state = frame();
+    state.levels = { ...state.levels, desk: {
+      schema_version: '1.0.0', session_date: sample.date, bar_end_utc: bar.end_time_utc,
+      or30: null, or60: null, prior_day: null, daily_sma5: '100.00', rsi14: null,
+    } };
+    const snapshot = { ...snap, state, verifiedBars: [prior, bar] };
+    expect(ownerStructureFrame(snapshot, { ...sample, bars: visible })).toBe(state);
+    expect(ownerStructureFrame(snapshot, { ...sample, bars: visible.slice(1) })).toBeNull();
+    expect(ownerStructureFrame(snapshot, { ...sample, bars: [...visible.slice(0, -1), { ...row, close: 100 }] })).toBeNull();
   });
 
   it('withholds Trade Setup when the admitted prefix matches but lacks the latest completed chart bar', () => {

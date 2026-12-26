@@ -104,12 +104,12 @@ function paint(canvas: HTMLCanvasElement | null, args: RendererLayerArgs): void 
   ctx.save();
   ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.lineWidth = 1;
-  ctx.setLineDash([4, 4]);
   for (const line of drawn) {
     const price = Number(line.price);
     if (!Number.isFinite(price)) continue;
     const yRaw = args.coords.priceToY(price, args.scale, args.bounds);
     const y = height <= args.bounds.height + 2 ? yRaw - args.bounds.top : yRaw;
+    ctx.setLineDash(line.solid ? [] : [4, 4]);
     ctx.strokeStyle = line.color;
     ctx.beginPath();
     ctx.moveTo(0, y);

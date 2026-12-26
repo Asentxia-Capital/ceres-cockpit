@@ -13,3 +13,11 @@
 - Verified: 99 tests, typecheck, lint and build; synthetic browser evidence.
 - Safety: no provider, rights, execution or production quality changes.
 - Next: gated owner review with the matching backend; no push or activation.
+
+## Owner Desk glance card handoff
+
+- The card prioritizes the committed setup, last completed 5m move, invalidation, and next structural level in normal and Focus Mode.
+- Hover, keyboard focus, or tap the level buttons to see the reason, evidence time, and rule. Clicking or tapping pins the detail.
+- The default chart uses setup levels. More levels adds verified references. Stale, failed, or refused setups clear their actionable lines.
+- A current quote can preview an edge test. A held retest or failed breakout uses committed bars.
+- Review the synthetic Chromium screenshots before approving the paired Milestone 1 PRs. Live activation is gated and orders are disabled.

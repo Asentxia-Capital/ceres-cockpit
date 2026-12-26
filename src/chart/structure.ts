@@ -35,7 +35,11 @@ export function nearestLevels(frame: SpxStateFrame | null, reference = frame?.sp
   if (!frame || !reference) return { visible: [], all: [], hidden: 0, unavailable: 0 };
   const candidates: { price: string | null; source: string }[] = frame.levels.swings.map(p => ({ price: p.value, source: `Confirmed ${p.side}` }));
   candidates.push({ price: frame.levels.orb_high, source: 'Opening range high' }, { price: frame.levels.orb_low, source: 'Opening range low' });
-  if (frame.levels.prior_day) candidates.push({ price: frame.levels.prior_day.high, source: 'Prior session high' }, { price: frame.levels.prior_day.low, source: 'Prior session low' });
+  for (const range of [frame.levels.desk?.or30, frame.levels.desk?.or60]) {
+    if (range) candidates.push({ price: range.high, source: `OR${range.minutes} high` }, { price: range.low, source: `OR${range.minutes} low` });
+  }
+  const prior = frame.levels.desk ? frame.levels.desk.prior_day : frame.levels.prior_day;
+  if (prior) candidates.push({ price: prior.high, source: 'Prior session high' }, { price: prior.low, source: 'Prior session low' });
   let unavailable = 0;
   const grouped = new Map<string, StructuralLevel>();
   for (const { price, source } of candidates) {

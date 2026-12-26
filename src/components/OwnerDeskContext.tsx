@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createTabs, ensureUIHost } from '@luxalgo/vela/ui';
 import type { SpxStateFrame } from '../bridge/types';
-import type { OhlcvBarV2 } from '../bridge/v2';
 import type { Sample } from '../marketDesk/protocol';
+import { clockLabel } from '../marketDesk/sessionClock';
+import type { TradeSetup } from '../marketDesk/tradeSetup';
 import { OWNER_DESK_THEME } from '../marketDesk/ownerTheme';
 import { AssistantContent } from './LeftRail';
 import { LevelList, StructureContext } from './RightRail';
@@ -17,11 +18,11 @@ const CONTEXT_TABS = [
   { value: 'watchlist', label: 'Watchlist' },
 ];
 
-export function OwnerDeskContext({ open, sample, frame, setupBar, needsSignIn, levelsVisible, onToggleLevels, watchlist, utility }: {
+export function OwnerDeskContext({ open, sample, frame, setup, needsSignIn, levelsVisible, onToggleLevels, watchlist, utility }: {
   open: boolean;
   sample?: Sample;
   frame: SpxStateFrame | null;
-  setupBar?: OhlcvBarV2;
+  setup: TradeSetup;
   needsSignIn: boolean;
   levelsVisible: boolean;
   onToggleLevels: () => void;
@@ -77,7 +78,10 @@ export function OwnerDeskContext({ open, sample, frame, setupBar, needsSignIn, l
     <div hidden={Boolean(utility)}>
     <div ref={tabStrip} className="owner-context__tabs" />
     <section ref={el => { panels.current.structure = el; }} className="owner-context__panel">
-      <TradeSetupPanel frame={frame} bar={setupBar} sample={sample} needsSignIn={needsSignIn} />
+      <details className="owner-setup-evidence">
+        <summary>Setup evidence</summary>
+        <TradeSetupPanel setup={setup} />
+      </details>
       <div className="owner-context__heading">
         <h2>Structural levels</h2>
         <label className="owner-context__overlay">
@@ -85,13 +89,30 @@ export function OwnerDeskContext({ open, sample, frame, setupBar, needsSignIn, l
           Show on chart
         </label>
       </div>
+      {frame?.levels.desk && <dl className="readout owner-context__availability" aria-label="Committed SPX indicators">
+        <div><dt>Committed 5m indicators</dt><dd className="num">{frame.levels.desk.bar_end_utc
+          ? `Through ${clockLabel(Number(BigInt(frame.levels.desk.bar_end_utc) / 1_000_000n))}`
+          : 'No current session bar'}</dd></div>
+        {[frame.levels.desk.or30, frame.levels.desk.or60].map((range, i) => <div key={i}>
+          <dt>OR{i === 0 ? '30' : '60'} width</dt>
+          <dd className="num">{range ? <>
+            {Number(range.width_pct).toFixed(4)}% · {range.meets_min_width ? 'meets' : 'below'} 0.20%
+            {setup.kind === 'watch' && <><br /><span className="hint">High {range.high_state ?? 'withheld'} · Low {range.low_state ?? 'withheld'}</span></>}
+          </> : 'Unavailable'}</dd>
+        </div>)}
+        <div><dt>Daily 5-SMA</dt><dd className="num">{frame.levels.desk.daily_sma5 ?? 'Unavailable'}</dd></div>
+        <div><dt>RSI14 · 5m</dt><dd className="num">{frame.levels.desk.rsi14 == null ? 'Unavailable' : Number(frame.levels.desk.rsi14).toFixed(2)}</dd></div>
+        <div><dt>Prior O / H / L / C</dt><dd className="num">{frame.levels.desk.prior_day
+          ? [frame.levels.desk.prior_day.open, frame.levels.desk.prior_day.high, frame.levels.desk.prior_day.low, frame.levels.desk.prior_day.close].join(' / ')
+          : 'Unavailable'}</dd></div>
+      </dl>}
       {frame ? <><StructureContext frame={frame} /><LevelList frame={frame} /></>
         : <p className="hint">{needsSignIn
           ? 'Open the evidence bridge’s private launch link to see verified SPX 5m structure.'
           : 'Verified SPX 5m structure is unavailable for this chart.'}</p>}
       <dl className="readout owner-context__availability">
         <div><dt>Trend classification</dt><dd>Unavailable</dd></div>
-        <div><dt>Confirmed retest</dt><dd>Unavailable</dd></div>
+        <div><dt>Confirmed retest</dt><dd>{setup.kind === 'watch' && setup.scenarios.some(scenario => scenario.state === 'retest-held') ? 'Held on a completed bar' : 'Unavailable'}</dd></div>
       </dl>
     </section>
     <section ref={el => { panels.current.assistant = el; }} className="owner-context__panel">

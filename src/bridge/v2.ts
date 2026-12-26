@@ -205,6 +205,42 @@ function compareNonnegativeDecimals(left: string, right: string): number {
   return af === bf ? 0 : af < bf ? -1 : 1;
 }
 
+const levelStates = new Set(['untested', 'testing', 'broken', 'retest-held', 'invalidated']);
+const dateShape = /^\d{4}-\d{2}-\d{2}$/;
+
+function boundedDecimal(input: unknown): input is string {
+  return isExactDecimalString(input) && input.length <= 64 && !input.startsWith('-') && Number.isFinite(Number(input));
+}
+
+function validOpeningRange(input: unknown, minutes: number) {
+  if (input === null) return true;
+  const row = asRecord(input);
+  return Boolean(row && row.minutes === minutes && boundedDecimal(row.high) && boundedDecimal(row.low)
+    && Number(row.low) > 0 && compareNonnegativeDecimals(row.high, row.low) >= 0
+    && boundedDecimal(row.width_pct) && typeof row.meets_min_width === 'boolean'
+    && [row.high_state, row.low_state].every(state => state === null || typeof state === 'string' && levelStates.has(state)));
+}
+
+export function validDeskProjection(payload: unknown, cutoff: string) {
+  const levels = asRecord(asRecord(payload)?.levels);
+  if (levels?.desk == null) return true;
+  if (!isExactDigits(cutoff) || cutoff.length > 19) return false;
+  const d = asRecord(levels.desk);
+  if (!d || d.schema_version !== '1.0.0' || typeof d.session_date !== 'string' || !dateShape.test(d.session_date)) return false;
+  if (d.bar_end_utc !== null && (!isExactDigits(d.bar_end_utc) || d.bar_end_utc.length > 19 || BigInt(d.bar_end_utc) > BigInt(cutoff))) return false;
+  if (!validOpeningRange(d.or30, 30) || !validOpeningRange(d.or60, 60)) return false;
+  if (d.bar_end_utc === null && (d.or30 !== null || d.or60 !== null || d.rsi14 !== null)) return false;
+  if (d.daily_sma5 !== null && (!boundedDecimal(d.daily_sma5) || Number(d.daily_sma5) <= 0)) return false;
+  if (d.rsi14 !== null && (!boundedDecimal(d.rsi14) || compareNonnegativeDecimals(d.rsi14, '100') > 0)) return false;
+  if (d.prior_day === null) return true;
+  const p = asRecord(d.prior_day);
+  if (!p || typeof p.session_date !== 'string' || !dateShape.test(p.session_date) || p.session_date >= d.session_date) return false;
+  const { open, high, low, close } = p;
+  return boundedDecimal(open) && boundedDecimal(high) && boundedDecimal(low) && boundedDecimal(close)
+    && Number(low) > 0 && compareNonnegativeDecimals(low, open) <= 0 && compareNonnegativeDecimals(low, close) <= 0
+    && compareNonnegativeDecimals(high, open) >= 0 && compareNonnegativeDecimals(high, close) >= 0;
+}
+
 function isOhlcvBarV2(value: unknown): value is OhlcvBarV2 {
   const row = asRecord(value);
   if (!row || row.schema_version !== '2.0.0') return false;
@@ -296,6 +332,7 @@ export function parseViewEnvelope(body: unknown): ViewEnvelopeV2 | null {
     if (!isSectionBase(snap.spx_state) || !isSectionBase(snap.spxw_ladder) || !isSectionBase(snap.spxw_plan)) {
       return null;
     }
+    if (!validDeskProjection(snap.spx_state.payload, snap.as_of_utc)) return null;
     const evidence = asRecord(snap.evidence);
     if (!evidence || !Array.isArray(evidence.sources)) return null;
     return body as ViewEnvelopeV2;
